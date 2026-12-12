@@ -70,7 +70,10 @@ object WeaponsDemoApp {
             val activePart = ctx.watch(hoveredPart)
 
             Flex.rowBuilder()
-                .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).gap(18f))
+                .justify(JustifyContent.CENTER)
+                .align(AlignItems.CENTER)
+                .gap(18f)
+                .modifier(Modifier.fill())
                 .child(
                     Box.builder()
                         .key("list-panel")
@@ -84,17 +87,19 @@ object WeaponsDemoApp {
                         )
                         .child(
                             Flex.columnBuilder()
-                                .modifier(Modifier.fill().gap(12f))
+                                .gap(12f)
+                                .modifier(Modifier.fill())
                                 .child(
                                     Text.of(
                                         Component.text("무기 도감", NamedTextColor.WHITE, TextDecoration.BOLD),
                                     ).key("menu-title")
-                                        .modifier(Modifier.empty().fontSize(24f)),
+                                        .fontSize(24f),
                                 )
                                 .child(
                                     ScrollArea.builder(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.empty().fillWidth().gap(8f))
+                                            .gap(8f)
+                                            .modifier(Modifier.empty().fillWidth())
                                             .children(weapons.map { w ->
                                                 val isSel = selected?.id == w.id
                                                 Box.builder()
@@ -116,13 +121,16 @@ object WeaponsDemoApp {
                                                     )
                                                     .child(
                                                         Flex.rowBuilder()
-                                                            .modifier(Modifier.fill().align(AlignItems.CENTER).gap(12f))
+                                                            .align(AlignItems.CENTER)
+                                                            .gap(12f)
+                                                            .modifier(Modifier.fill())
                                                             .child(ItemIcon.of(ItemStack.of(w.material)).modifier(Modifier.empty().size(36f, 36f)))
                                                             .child(
                                                                 Flex.columnBuilder()
-                                                                    .modifier(Modifier.empty().flexGrow(1f).gap(2f))
-                                                                    .child(Text.of(Component.text(w.title, NamedTextColor.WHITE, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(15f)))
-                                                                    .child(Text.of(Component.text(w.subtitle, NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(12f)))
+                                                                    .gap(2f)
+                                                                    .modifier(Modifier.empty().flexGrow(1f))
+                                                                    .child(Text.of(Component.text(w.title, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(15f))
+                                                                    .child(Text.of(Component.text(w.subtitle, NamedTextColor.GRAY)).fontSize(12f))
                                                                     .build(),
                                                             )
                                                             .build(),
@@ -145,7 +153,7 @@ object WeaponsDemoApp {
                                 .child(
                                     Text.of(Component.text("Shift — 메뉴 닫기", NamedTextColor.GRAY))
                                         .key("close-hint")
-                                        .modifier(Modifier.empty().fontSize(12f)),
+                                        .fontSize(12f),
                                 )
                                 .build(),
                         )
@@ -165,14 +173,15 @@ object WeaponsDemoApp {
                             )
                             .child(
                                 Flex.columnBuilder()
-                                    .modifier(Modifier.fill().gap(10f))
-                                    .child(Text.of(Component.text(selected.title, NamedTextColor.WHITE, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(22f)))
-                                    .child(Text.of(Component.text(selected.subtitle, NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(13f)))
+                                    .gap(10f)
+                                    .modifier(Modifier.fill())
+                                    .child(Text.of(Component.text(selected.title, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(22f))
+                                    .child(Text.of(Component.text(selected.subtitle, NamedTextColor.GRAY)).fontSize(13f))
                                     .child(
-                                        Box.of(Text.of(Component.text(selected.materialTag, NamedTextColor.GOLD, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(11f)))
+                                        Box.of(Text.of(Component.text(selected.materialTag, NamedTextColor.GOLD, TextDecoration.BOLD)).fontSize(11f))
                                             .modifier(Modifier.empty().padding(Insets.symmetric(4f, 8f)).rounded(6f).background(Rgba.hex(0x2A3656, 0.9f))),
                                     )
-                                    .child(Text.of(Component.text(selected.description, NamedTextColor.LIGHT_PURPLE)).modifier(Modifier.empty().fontSize(13f)))
+                                    .child(Text.of(Component.text(selected.description, NamedTextColor.LIGHT_PURPLE)).fontSize(13f))
                                     .child(
                                         Model3D.builder()
                                             .key("inspect-model")
@@ -234,9 +243,9 @@ object WeaponsDemoApp {
                                     )
                                     .child(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.empty().gap(4f))
-                                            .child(Text.of(Component.text(title, NamedTextColor.WHITE, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(14f)))
-                                            .child(Text.of(Component.text(desc, NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(12f)))
+                                            .gap(4f)
+                                            .child(Text.of(Component.text(title, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(14f))
+                                            .child(Text.of(Component.text(desc, NamedTextColor.GRAY)).fontSize(12f))
                                             .build(),
                                     )
                                     .build(),

@@ -299,10 +299,10 @@ object ReactorStudioDemoApp {
             toastHandle = null
             val hostCtx = overlayContext ?: return
             val toastElem = Stack.builder()
+                .justify(JustifyContent.CENTER)
+                .align(AlignItems.END)
                 .modifier(
                     Modifier.fill()
-                        .justify(JustifyContent.CENTER)
-                        .align(AlignItems.END)
                         .padding(Insets.of(0f, 0f, 24f, 0f))
                         .pointerEvents(PointerEvents.NONE),
                 )
@@ -320,7 +320,8 @@ object ReactorStudioDemoApp {
                         .child(
                             Text.of(Component.text(message, NamedTextColor.WHITE, TextDecoration.BOLD))
                                 .key("studio-toast-text")
-                                .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                .fontSize(13f)
+                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                         )
                         .build(),
                 )
@@ -478,9 +479,9 @@ object ReactorStudioDemoApp {
                 .child(
                     Text.of(Component.text("우클릭 드래그: 3D 회전", NamedTextColor.GRAY))
                         .key("hud-legend-top")
+                        .fontSize(11f)
                         .modifier(
                             Modifier.empty()
-                                .fontSize(11f)
                                 .absolute(Length.px(10f), Length.px(8f))
                                 .pointerEvents(PointerEvents.NONE),
                         ),
@@ -488,9 +489,9 @@ object ReactorStudioDemoApp {
                 .child(
                     Text.of(Component.text("파츠 클릭: 주석 고정 · 호버: 외곽선", NamedTextColor.GRAY))
                         .key("hud-legend-bottom")
+                        .fontSize(11f)
                         .modifier(
                             Modifier.empty()
-                                .fontSize(11f)
                                 .absolute(Length.px(10f), Length.px(566f))
                                 .pointerEvents(PointerEvents.NONE),
                         ),
@@ -536,7 +537,9 @@ object ReactorStudioDemoApp {
                 )
                 .child(
                     Flex.rowBuilder()
-                        .modifier(Modifier.fill().justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.END))
+                        .justify(JustifyContent.SPACE_BETWEEN)
+                        .align(AlignItems.END)
+                        .modifier(Modifier.fill())
                         .children(bars)
                         .build(),
                 )
@@ -580,14 +583,17 @@ object ReactorStudioDemoApp {
                     )
                     .child(
                         Flex.columnBuilder()
-                            .modifier(Modifier.empty().fillWidth().gap(3f).pointerEvents(PointerEvents.NONE))
+                            .gap(3f)
+                            .modifier(Modifier.empty().fillWidth().pointerEvents(PointerEvents.NONE))
                             .child(
                                 Text.of(Component.text(title, NamedTextColor.WHITE, TextDecoration.BOLD))
-                                    .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                    .fontSize(13f)
+                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                             )
                             .child(
                                 Text.of(Component.text(detail, NamedTextColor.GRAY))
-                                    .modifier(Modifier.empty().fontSize(11f).pointerEvents(PointerEvents.NONE)),
+                                    .fontSize(11f)
+                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                             )
                             .build(),
                     )
@@ -684,7 +690,8 @@ object ReactorStudioDemoApp {
             val cursor = ctx.session().cursorPosition()
 
             Flex.columnBuilder()
-                .modifier(Modifier.fill().gap(6f))
+                .gap(6f)
+                .modifier(Modifier.fill())
                 .child(telemetryRow("세션 틱", "${t}t"))
                 .child(telemetryRow("커서 좌표", "(${cursor.x().roundToInt()}, ${cursor.y().roundToInt()})"))
                 .child(telemetryRow("매트릭스 배치", mode.label))
@@ -793,7 +800,8 @@ object ReactorStudioDemoApp {
                         )
                         .child(
                             Text.of(Component.text(label, if (selected) NamedTextColor.AQUA else NamedTextColor.WHITE, TextDecoration.BOLD))
-                                .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                .fontSize(12f)
+                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                         )
                         .build()
                 }
@@ -816,17 +824,19 @@ object ReactorStudioDemoApp {
                         TransitionProperty.BACKGROUND,
                     )
                     return Flex.columnBuilder()
-                        .modifier(Modifier.empty().fillWidth().gap(4f))
+                        .gap(4f)
+                        .modifier(Modifier.empty().fillWidth())
                         .child(
                             Flex.rowBuilder()
-                                .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN))
+                                .justify(JustifyContent.SPACE_BETWEEN)
+                                .modifier(Modifier.empty().fillWidth())
                                 .child(
                                     Text.of(Component.text(label, NamedTextColor.GRAY))
-                                        .modifier(Modifier.empty().fontSize(12f)),
+                                        .fontSize(12f),
                                 )
                                 .child(
                                     Text.of(Component.text(displayValue, NamedTextColor.WHITE, TextDecoration.BOLD))
-                                        .modifier(Modifier.empty().fontSize(12f)),
+                                        .fontSize(12f),
                                 )
                                 .build(),
                         )
@@ -915,12 +925,14 @@ object ReactorStudioDemoApp {
                         TransitionProperty.BACKGROUND,
                     )
                     return Flex.columnBuilder()
-                        .modifier(Modifier.empty().fillWidth().gap(4f))
+                        .gap(4f)
+                        .modifier(Modifier.empty().fillWidth())
                         .child(
                             Flex.rowBuilder()
-                                .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN))
-                                .child(Text.of(Component.text(label, NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(12f)))
-                                .child(Text.of(Component.text(valueText, NamedTextColor.WHITE, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(12f)))
+                                .justify(JustifyContent.SPACE_BETWEEN)
+                                .modifier(Modifier.empty().fillWidth())
+                                .child(Text.of(Component.text(label, NamedTextColor.GRAY)).fontSize(12f))
+                                .child(Text.of(Component.text(valueText, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(12f))
                                 .build(),
                         )
                         .child(
@@ -965,20 +977,23 @@ object ReactorStudioDemoApp {
                     )
                     .child(
                         Flex.rowBuilder()
-                            .modifier(Modifier.fill().justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                            .justify(JustifyContent.SPACE_BETWEEN)
+                            .align(AlignItems.CENTER)
+                            .modifier(Modifier.fill())
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().align(AlignItems.CENTER).gap(10f))
+                                    .align(AlignItems.CENTER)
+                                    .gap(10f)
                                     .child(ViewElement("pulse-dot-view", Modifier.empty().size(12f, 12f), pulseDotView))
                                     .child(
                                         Text.of(Component.text("에테르 코어 공방", NamedTextColor.WHITE, TextDecoration.BOLD))
                                             .key("studio-title")
-                                            .modifier(Modifier.empty().fontSize(20f)),
+                                            .fontSize(20f),
                                     )
                                     .child(
                                         Box.of(
                                             Text.of(Component.text("SHOWCASE", NamedTextColor.AQUA, TextDecoration.BOLD))
-                                                .modifier(Modifier.empty().fontSize(10f)),
+                                                .fontSize(10f),
                                         ).modifier(
                                             Modifier.empty()
                                                 .padding(Insets.symmetric(3f, 7f))
@@ -991,7 +1006,8 @@ object ReactorStudioDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().align(AlignItems.CENTER).gap(8f))
+                                    .align(AlignItems.CENTER)
+                                    .gap(8f)
                                     .children(ThemePreset.entries.map { p ->
                                         actionPill("theme-${p.id}", p.label, preset == p) {
                                             themePreset.set(p)
@@ -1002,7 +1018,8 @@ object ReactorStudioDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().align(AlignItems.CENTER).gap(8f))
+                                    .align(AlignItems.CENTER)
+                                    .gap(8f)
                                     .child(
                                         actionPill("btn-telemetry", "부유 텔레메트리", floatOpen) {
                                             telemetryOpen.set(!floatOpen)
@@ -1028,7 +1045,8 @@ object ReactorStudioDemoApp {
                                             )
                                             .child(
                                                 Text.of(Component.text("닫기", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                    .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                                    .fontSize(12f)
+                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                             )
                                             .build(),
                                     )
@@ -1039,7 +1057,8 @@ object ReactorStudioDemoApp {
                     .build()
 
                 val filterTabs = Flex.rowBuilder()
-                    .modifier(Modifier.empty().fillWidth().gap(6f))
+                    .gap(6f)
+                    .modifier(Modifier.empty().fillWidth())
                     .child(actionPill("filter-all", "전체", filter == null) { categoryFilter.set(null); scrollOffset.set(0f) })
                     .children(ModuleSlot.entries.map { s ->
                         actionPill("filter-${s.id}", s.label, filter == s) {
@@ -1062,16 +1081,18 @@ object ReactorStudioDemoApp {
                     )
                     .child(
                         Flex.columnBuilder()
-                            .modifier(Modifier.fill().gap(10f))
+                            .gap(10f)
+                            .modifier(Modifier.fill())
                             .child(
                                 Text.of(Component.text("모듈 카탈로그", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                    .modifier(Modifier.empty().fontSize(16f)),
+                                    .fontSize(16f),
                             )
                             .child(filterTabs)
                             .child(
                                 ScrollArea.builder(
                                     Flex.columnBuilder()
-                                        .modifier(Modifier.empty().fillWidth().gap(6f))
+                                        .gap(6f)
+                                        .modifier(Modifier.empty().fillWidth())
                                         .children(filteredModules.map { m ->
                                             val equipped = isModuleEquipped(m)
                                             val iconElement: Element = if (headless) {
@@ -1111,18 +1132,23 @@ object ReactorStudioDemoApp {
                                                 )
                                                 .child(
                                                     Flex.rowBuilder()
-                                                        .modifier(Modifier.fill().align(AlignItems.CENTER).gap(10f).pointerEvents(PointerEvents.NONE))
+                                                        .align(AlignItems.CENTER)
+                                                        .gap(10f)
+                                                        .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                                         .child(iconElement)
                                                         .child(
                                                             Flex.columnBuilder()
-                                                                .modifier(Modifier.empty().flexGrow(1f).gap(2f).pointerEvents(PointerEvents.NONE))
+                                                                .gap(2f)
+                                                                .modifier(Modifier.empty().flexGrow(1f).pointerEvents(PointerEvents.NONE))
                                                                 .child(
                                                                     Text.of(Component.text(m.name, NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                                        .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                                                        .fontSize(13f)
+                                                                        .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                                 )
                                                                 .child(
                                                                     Text.of(Component.text("${m.slot.label} · ${m.powerMw} MW · 안정도 +${m.stabilityBonus}", NamedTextColor.GRAY))
-                                                                        .modifier(Modifier.empty().fontSize(11f).pointerEvents(PointerEvents.NONE)),
+                                                                        .fontSize(11f)
+                                                                        .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                                 )
                                                                 .build(),
                                                         )
@@ -1130,7 +1156,8 @@ object ReactorStudioDemoApp {
                                                             if (equipped) {
                                                                 Box.of(
                                                                     Text.of(Component.text("장착됨", NamedTextColor.GOLD, TextDecoration.BOLD))
-                                                                        .modifier(Modifier.empty().fontSize(10f).pointerEvents(PointerEvents.NONE)),
+                                                                        .fontSize(10f)
+                                                                        .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                                 ).modifier(
                                                                     Modifier.empty()
                                                                         .padding(Insets.symmetric(3f, 6f))
@@ -1156,7 +1183,7 @@ object ReactorStudioDemoApp {
                             )
                             .child(
                                 Text.of(Component.text("실시간 제어 (클릭 · 우클릭 드래그 · 휠)", NamedTextColor.GRAY))
-                                    .modifier(Modifier.empty().fontSize(12f)),
+                                    .fontSize(12f),
                             )
                             .child(
                                 buildSlider(
@@ -1206,18 +1233,22 @@ object ReactorStudioDemoApp {
                     )
                     .child(
                         Flex.columnBuilder()
-                            .modifier(Modifier.fill().gap(10f))
+                            .gap(10f)
+                            .modifier(Modifier.fill())
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().height(Length.px(36f)).justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                                    .justify(JustifyContent.SPACE_BETWEEN)
+                                    .align(AlignItems.CENTER)
+                                    .modifier(Modifier.empty().fillWidth().height(Length.px(36f)))
                                     .child(
                                         Flex.rowBuilder()
-                                            .modifier(Modifier.empty().align(AlignItems.CENTER).gap(8f))
+                                            .align(AlignItems.CENTER)
+                                            .gap(8f)
                                             .child(
                                                 Box.of(
                                                     Text.of(Component.text("출력 ${metrics.totalMw} MW", NamedTextColor.WHITE, TextDecoration.BOLD))
                                                         .key("center-mw-badge")
-                                                        .modifier(Modifier.empty().fontSize(13f)),
+                                                        .fontSize(13f),
                                                 ).modifier(
                                                     Modifier.empty()
                                                         .padding(Insets.symmetric(5f, 10f))
@@ -1230,7 +1261,7 @@ object ReactorStudioDemoApp {
                                                 if (odTicks > 0) {
                                                     Box.of(
                                                         Text.of(Component.text("오버드라이브 ${odTicks}t", NamedTextColor.RED, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(11f)),
+                                                            .fontSize(11f),
                                                     ).modifier(
                                                         Modifier.empty()
                                                             .padding(Insets.symmetric(4f, 8f))
@@ -1249,7 +1280,7 @@ object ReactorStudioDemoApp {
                                                 if (focusPartId != null) "선택 파츠: ${partLabel(focusPartId)}" else "3D 홀로그램 스테이지",
                                                 NamedTextColor.GRAY,
                                             ),
-                                        ).modifier(Modifier.empty().fontSize(12f)),
+                                        ).fontSize(12f),
                                     )
                                     .build(),
                             )
@@ -1269,7 +1300,10 @@ object ReactorStudioDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().height(Length.px(40f)).justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER).gap(8f))
+                                    .justify(JustifyContent.SPACE_BETWEEN)
+                                    .align(AlignItems.CENTER)
+                                    .gap(8f)
+                                    .modifier(Modifier.empty().fillWidth().height(Length.px(40f)))
                                     .child(
                                         actionPill("btn-blueprint", "설계도 주석", blueprint) {
                                             blueprintMode.set(!blueprint)
@@ -1321,14 +1355,16 @@ object ReactorStudioDemoApp {
                         )
                         .child(
                             Flex.rowBuilder()
-                                .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).pointerEvents(PointerEvents.NONE))
+                                .justify(JustifyContent.CENTER)
+                                .align(AlignItems.CENTER)
+                                .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                 .child(
                                     Text.of(Component.text("N${idx + 1} · ${if (active) "ON" else "OFF"}", if (active) NamedTextColor.WHITE else NamedTextColor.GRAY, TextDecoration.BOLD))
                                         .key("matrix-node-label-$idx")
+                                        .fontSize(11f)
+                                        .align(TextAlign.CENTER)
                                         .modifier(
                                             Modifier.empty()
-                                                .fontSize(11f)
-                                                .textAlign(TextAlign.CENTER)
                                                 .transition(springLayout)
                                                 .pointerEvents(PointerEvents.NONE),
                                         ),
@@ -1351,14 +1387,16 @@ object ReactorStudioDemoApp {
                     )
                     .child(
                         Flex.columnBuilder()
-                            .modifier(Modifier.fill().gap(12f))
+                            .gap(12f)
+                            .modifier(Modifier.fill())
                             .child(
                                 Text.of(Component.text("공명 매트릭스 (LayoutPolicy)", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                    .modifier(Modifier.empty().fontSize(16f)),
+                                    .fontSize(16f),
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().gap(6f))
+                                    .gap(6f)
+                                    .modifier(Modifier.empty().fillWidth())
                                     .children(MatrixMode.entries.map { m ->
                                         actionPill("mode-${m.id}", m.label, mode == m) {
                                             matrixMode.set(m)
@@ -1382,12 +1420,13 @@ object ReactorStudioDemoApp {
                             )
                             .child(
                                 Text.of(Component.text("실시간 20 TPS 공명 스펙트럼", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                    .modifier(Modifier.empty().fontSize(14f)),
+                                    .fontSize(14f),
                             )
                             .child(ViewElement("waveform-view", Modifier.empty().size(SIDE_PANEL_INNER, 118f), waveformView))
                             .child(
                                 Flex.columnBuilder()
-                                    .modifier(Modifier.empty().fillWidth().gap(10f))
+                                    .gap(10f)
+                                    .modifier(Modifier.empty().fillWidth())
                                     .child(buildStatBar("stat-power", "총 출력 (State.derived)", "${metrics.totalMw} MW", ((metrics.totalMw / 2400f) * 100f).roundToInt(), accent))
                                     .child(buildStatBar("stat-stability", "코어 안정도", "${metrics.stabilityPct}%", metrics.stabilityPct, Rgba.hex(0x4ADE80)))
                                     .child(buildStatBar("stat-efficiency", "공명 효율", "${metrics.efficiencyPct}%", metrics.efficiencyPct, Rgba.hex(0xFFD166)))
@@ -1395,7 +1434,7 @@ object ReactorStudioDemoApp {
                             )
                             .child(
                                 Text.of(Component.text("Shift: 닫기 · 휠: 스크롤/미세조절 · 우클릭 드래그: 회전/창이동", NamedTextColor.GRAY))
-                                    .modifier(Modifier.empty().fontSize(11f)),
+                                    .fontSize(11f),
                             )
                             .build(),
                     )
@@ -1455,10 +1494,13 @@ object ReactorStudioDemoApp {
                                                     )
                                                     .child(
                                                         Flex.rowBuilder()
-                                                            .modifier(Modifier.fill().justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                                                            .justify(JustifyContent.SPACE_BETWEEN)
+                                                            .align(AlignItems.CENTER)
+                                                            .modifier(Modifier.fill())
                                                             .child(
                                                                 Text.of(Component.text("부유 텔레메트리 (드래그)", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                                    .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                                                    .fontSize(12f)
+                                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                             )
                                                             .child(
                                                                 Box.builder()
@@ -1475,10 +1517,13 @@ object ReactorStudioDemoApp {
                                                                     )
                                                                     .child(
                                                                         Flex.rowBuilder()
-                                                                            .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).pointerEvents(PointerEvents.NONE))
+                                                                            .justify(JustifyContent.CENTER)
+                                                                            .align(AlignItems.CENTER)
+                                                                            .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                                                             .child(
                                                                                 Text.of(Component.text("×", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                                                    .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                                                                    .fontSize(13f)
+                                                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                                             )
                                                                             .build(),
                                                                     )
@@ -1509,10 +1554,10 @@ object ReactorStudioDemoApp {
                         30,
                         Box.builder()
                             .key("overclock-backdrop")
+                            .justify(JustifyContent.CENTER)
+                            .align(AlignItems.CENTER)
                             .modifier(
                                 Modifier.fill()
-                                    .justify(JustifyContent.CENTER)
-                                    .align(AlignItems.CENTER)
                                     .background(Rgba.hex(0x040712, 0.72f))
                                     .onClick { overclockModalOpen.set(false) },
                             )
@@ -1530,13 +1575,15 @@ object ReactorStudioDemoApp {
                                     )
                                     .child(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.fill().justify(JustifyContent.SPACE_BETWEEN))
+                                            .justify(JustifyContent.SPACE_BETWEEN)
+                                            .modifier(Modifier.fill())
                                             .child(
                                                 Flex.columnBuilder()
-                                                    .modifier(Modifier.empty().fillWidth().gap(8f))
+                                                    .gap(8f)
+                                                    .modifier(Modifier.empty().fillWidth())
                                                     .child(
                                                         Text.of(Component.text("에테르 코어 오버클럭 경고", NamedTextColor.RED, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(18f)),
+                                                            .fontSize(18f),
                                                     )
                                                     .child(
                                                         Text.of(
@@ -1544,13 +1591,15 @@ object ReactorStudioDemoApp {
                                                                 "5초(100틱) 동안 공전/자전 속도가 2.2배, 출력이 ${(metrics.totalMw * 1.65f).roundToInt()} MW로 급증합니다.",
                                                                 NamedTextColor.GRAY,
                                                             ),
-                                                        ).modifier(Modifier.empty().fontSize(13f)),
+                                                        ).fontSize(13f),
                                                     )
                                                     .build(),
                                             )
                                             .child(
                                                 Flex.rowBuilder()
-                                                    .modifier(Modifier.empty().fillWidth().justify(JustifyContent.END).gap(10f))
+                                                    .justify(JustifyContent.END)
+                                                    .gap(10f)
+                                                    .modifier(Modifier.empty().fillWidth())
                                                     .child(
                                                         actionPill("overclock-cancel", "취소", false) {
                                                             overclockModalOpen.set(false)
@@ -1576,7 +1625,8 @@ object ReactorStudioDemoApp {
                                                             )
                                                             .child(
                                                                 Text.of(Component.text("오버클럭 실행", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                                    .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                                                    .fontSize(12f)
+                                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                             )
                                                             .build(),
                                                     )
@@ -1593,15 +1643,19 @@ object ReactorStudioDemoApp {
                 }
 
                 val shell = Box.builder()
-                    .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER))
+                    .justify(JustifyContent.CENTER)
+                    .align(AlignItems.CENTER)
+                    .modifier(Modifier.fill())
                     .child(
                         Flex.columnBuilder()
                             .key("studio-shell")
-                            .modifier(Modifier.empty().size(SHELL_WIDTH, SHELL_HEIGHT).gap(14f))
+                            .gap(14f)
+                            .modifier(Modifier.empty().size(SHELL_WIDTH, SHELL_HEIGHT))
                             .child(topBar)
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().size(SHELL_WIDTH, BODY_HEIGHT).gap(14f))
+                                    .gap(14f)
+                                    .modifier(Modifier.empty().size(SHELL_WIDTH, BODY_HEIGHT))
                                     .child(leftPanel)
                                     .child(centerPanel)
                                     .child(rightPanel)
@@ -1677,9 +1731,10 @@ object ReactorStudioDemoApp {
 
     private fun telemetryRow(label: String, value: String): Element {
         return Flex.rowBuilder()
-            .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN))
-            .child(Text.of(Component.text(label, NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(12f)))
-            .child(Text.of(Component.text(value, NamedTextColor.WHITE, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(12f)))
+            .justify(JustifyContent.SPACE_BETWEEN)
+            .modifier(Modifier.empty().fillWidth())
+            .child(Text.of(Component.text(label, NamedTextColor.GRAY)).fontSize(12f))
+            .child(Text.of(Component.text(value, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(12f))
             .build()
     }
 

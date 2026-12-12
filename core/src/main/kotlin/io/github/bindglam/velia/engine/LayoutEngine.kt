@@ -135,8 +135,8 @@ class LayoutEngine {
 
             is Text -> {
                 val theme = node.theme()
-                val fontSize = style.fontSize() ?: theme.defaultFontSize()
-                val lineHeight = style.lineHeight() ?: (fontSize * 1.25f)
+                val fontSize = element.fontSize() ?: theme.defaultFontSize()
+                val lineHeight = element.lineHeight() ?: (fontSize * 1.25f)
                 val maxTextWidth = if (element.wrap()) contentConstraints.maxWidth() else Float.POSITIVE_INFINITY
                 val measurement = textMetrics.measure(element.content(), fontSize, lineHeight, maxTextWidth)
                 node.contentSize = measurement.size()
@@ -188,7 +188,7 @@ class LayoutEngine {
             }
 
             is Stack -> {
-                layoutStack(node, boxConstraints, contentConstraints, contentInset, viewport, textMetrics)
+                layoutStack(node, element, boxConstraints, contentConstraints, contentInset, viewport, textMetrics)
             }
 
             is ScrollArea -> {
@@ -253,8 +253,8 @@ class LayoutEngine {
         val innerW = if (boxConstraints.minWidth() == boxConstraints.maxWidth()) contentConstraints.maxWidth() else resolvedInnerW
         val innerH = if (boxConstraints.minHeight() == boxConstraints.maxHeight()) contentConstraints.maxHeight() else resolvedInnerH
 
-        val justify = node.resolvedStyle.justifyContent() ?: JustifyContent.START
-        val align = node.resolvedStyle.alignItems() ?: AlignItems.START
+        val justify = element.justify()
+        val align = element.align()
 
         for (child in flowChildren) {
             val m = child.resolvedStyle.margin() ?: Insets.ZERO
@@ -289,9 +289,9 @@ class LayoutEngine {
         textMetrics: TextMetricsProvider,
     ): Size2D {
         val isRow = element.direction() == FlexDirection.ROW
-        val gap = node.resolvedStyle.gap() ?: 0f
-        val justify = node.resolvedStyle.justifyContent() ?: JustifyContent.START
-        val align = node.resolvedStyle.alignItems() ?: AlignItems.START
+        val gap = element.gap()
+        val justify = element.justify()
+        val align = element.align()
 
         val flowChildren = node.children.filter {
             !isInertLayoutNode(it) && it.resolvedStyle.positionType() != PositionType.ABSOLUTE
@@ -517,6 +517,7 @@ class LayoutEngine {
 
     private fun layoutStack(
         node: UiNode,
+        element: Stack,
         boxConstraints: BoxConstraints,
         contentConstraints: BoxConstraints,
         contentInset: Insets,
@@ -550,8 +551,8 @@ class LayoutEngine {
             max(contentConstraints.minHeight(), min(contentConstraints.maxHeight(), maxH))
         }
 
-        val justify = node.resolvedStyle.justifyContent() ?: JustifyContent.START
-        val align = node.resolvedStyle.alignItems() ?: AlignItems.START
+        val justify = element.justify()
+        val align = element.align()
         for (child in flowChildren) {
             val m = child.resolvedStyle.margin() ?: Insets.ZERO
             val outerW = child.measured.width() + m.horizontal()

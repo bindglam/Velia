@@ -24,12 +24,8 @@ public final class Style {
     private final @Nullable Length right;
     private final @Nullable Length bottom;
     private final @Nullable Length left;
-    private final @Nullable FlexDirection flexDirection;
-    private final @Nullable JustifyContent justifyContent;
-    private final @Nullable AlignItems alignItems;
     private final @Nullable Float flexGrow;
     private final @Nullable Float flexShrink;
-    private final @Nullable Float gap;
     private final @Nullable Overflow overflow;
     private final @Nullable Integer zIndex;
     private final @Nullable PointerEvents pointerEvents;
@@ -40,11 +36,6 @@ public final class Style {
     private final @Nullable Shadow shadow;
     private final @Nullable Float opacity;
     private final @Nullable Transform2D transform;
-
-    private final @Nullable Float fontSize;
-    private final @Nullable Float lineHeight;
-    private final @Nullable Rgba textColor;
-    private final @Nullable TextAlign textAlign;
 
     private Style(Builder b) {
         this.width = b.width;
@@ -60,12 +51,8 @@ public final class Style {
         this.right = b.right;
         this.bottom = b.bottom;
         this.left = b.left;
-        this.flexDirection = b.flexDirection;
-        this.justifyContent = b.justifyContent;
-        this.alignItems = b.alignItems;
         this.flexGrow = b.flexGrow;
         this.flexShrink = b.flexShrink;
-        this.gap = b.gap;
         this.overflow = b.overflow;
         this.zIndex = b.zIndex;
         this.pointerEvents = b.pointerEvents;
@@ -75,10 +62,6 @@ public final class Style {
         this.shadow = b.shadow;
         this.opacity = b.opacity;
         this.transform = b.transform;
-        this.fontSize = b.fontSize;
-        this.lineHeight = b.lineHeight;
-        this.textColor = b.textColor;
-        this.textAlign = b.textAlign;
     }
 
     public static @NotNull Builder builder() {
@@ -109,10 +92,6 @@ public final class Style {
         return builder().transform(transform).build();
     }
 
-    public static @NotNull Style textColor(@NotNull Rgba textColor) {
-        return builder().textColor(textColor).build();
-    }
-
     public @NotNull Style merge(@NotNull Style override) {
         Objects.requireNonNull(override, "override");
         if (override == EMPTY) return this;
@@ -133,12 +112,8 @@ public final class Style {
     public @Nullable Length right() { return right; }
     public @Nullable Length bottom() { return bottom; }
     public @Nullable Length left() { return left; }
-    public @Nullable FlexDirection flexDirection() { return flexDirection; }
-    public @Nullable JustifyContent justifyContent() { return justifyContent; }
-    public @Nullable AlignItems alignItems() { return alignItems; }
     public @Nullable Float flexGrow() { return flexGrow; }
     public @Nullable Float flexShrink() { return flexShrink; }
-    public @Nullable Float gap() { return gap; }
     public @Nullable Overflow overflow() { return overflow; }
     public @Nullable Integer zIndex() { return zIndex; }
     public @Nullable PointerEvents pointerEvents() { return pointerEvents; }
@@ -148,10 +123,6 @@ public final class Style {
     public @Nullable Shadow shadow() { return shadow; }
     public @Nullable Float opacity() { return opacity; }
     public @Nullable Transform2D transform() { return transform; }
-    public @Nullable Float fontSize() { return fontSize; }
-    public @Nullable Float lineHeight() { return lineHeight; }
-    public @Nullable Rgba textColor() { return textColor; }
-    public @Nullable TextAlign textAlign() { return textAlign; }
 
     public static final class Builder {
         private @Nullable Length width;
@@ -167,12 +138,8 @@ public final class Style {
         private @Nullable Length right;
         private @Nullable Length bottom;
         private @Nullable Length left;
-        private @Nullable FlexDirection flexDirection;
-        private @Nullable JustifyContent justifyContent;
-        private @Nullable AlignItems alignItems;
         private @Nullable Float flexGrow;
         private @Nullable Float flexShrink;
-        private @Nullable Float gap;
         private @Nullable Overflow overflow;
         private @Nullable Integer zIndex;
         private @Nullable PointerEvents pointerEvents;
@@ -182,10 +149,6 @@ public final class Style {
         private @Nullable Shadow shadow;
         private @Nullable Float opacity;
         private @Nullable Transform2D transform;
-        private @Nullable Float fontSize;
-        private @Nullable Float lineHeight;
-        private @Nullable Rgba textColor;
-        private @Nullable TextAlign textAlign;
 
         private Builder() {}
 
@@ -203,12 +166,8 @@ public final class Style {
             this.right = s.right;
             this.bottom = s.bottom;
             this.left = s.left;
-            this.flexDirection = s.flexDirection;
-            this.justifyContent = s.justifyContent;
-            this.alignItems = s.alignItems;
             this.flexGrow = s.flexGrow;
             this.flexShrink = s.flexShrink;
-            this.gap = s.gap;
             this.overflow = s.overflow;
             this.zIndex = s.zIndex;
             this.pointerEvents = s.pointerEvents;
@@ -218,10 +177,6 @@ public final class Style {
             this.shadow = s.shadow;
             this.opacity = s.opacity;
             this.transform = s.transform;
-            this.fontSize = s.fontSize;
-            this.lineHeight = s.lineHeight;
-            this.textColor = s.textColor;
-            this.textAlign = s.textAlign;
         }
 
         private Builder apply(Style o) {
@@ -238,12 +193,8 @@ public final class Style {
             if (o.right != null) this.right = o.right;
             if (o.bottom != null) this.bottom = o.bottom;
             if (o.left != null) this.left = o.left;
-            if (o.flexDirection != null) this.flexDirection = o.flexDirection;
-            if (o.justifyContent != null) this.justifyContent = o.justifyContent;
-            if (o.alignItems != null) this.alignItems = o.alignItems;
             if (o.flexGrow != null) this.flexGrow = o.flexGrow;
             if (o.flexShrink != null) this.flexShrink = o.flexShrink;
-            if (o.gap != null) this.gap = o.gap;
             if (o.overflow != null) this.overflow = o.overflow;
             if (o.zIndex != null) this.zIndex = o.zIndex;
             if (o.pointerEvents != null) this.pointerEvents = o.pointerEvents;
@@ -253,10 +204,6 @@ public final class Style {
             if (o.shadow != null) this.shadow = o.shadow;
             if (o.opacity != null) this.opacity = o.opacity;
             if (o.transform != null) this.transform = o.transform;
-            if (o.fontSize != null) this.fontSize = o.fontSize;
-            if (o.lineHeight != null) this.lineHeight = o.lineHeight;
-            if (o.textColor != null) this.textColor = o.textColor;
-            if (o.textAlign != null) this.textAlign = o.textAlign;
             return this;
         }
 
@@ -273,12 +220,8 @@ public final class Style {
         public @NotNull Builder right(@Nullable Length right) { this.right = right; return this; }
         public @NotNull Builder bottom(@Nullable Length bottom) { this.bottom = bottom; return this; }
         public @NotNull Builder left(@Nullable Length left) { this.left = left; return this; }
-        public @NotNull Builder flexDirection(@Nullable FlexDirection flexDirection) { this.flexDirection = flexDirection; return this; }
-        public @NotNull Builder justifyContent(@Nullable JustifyContent justifyContent) { this.justifyContent = justifyContent; return this; }
-        public @NotNull Builder alignItems(@Nullable AlignItems alignItems) { this.alignItems = alignItems; return this; }
         public @NotNull Builder flexGrow(@Nullable Float flexGrow) { this.flexGrow = flexGrow; return this; }
         public @NotNull Builder flexShrink(@Nullable Float flexShrink) { this.flexShrink = flexShrink; return this; }
-        public @NotNull Builder gap(@Nullable Float gap) { this.gap = gap; return this; }
         public @NotNull Builder overflow(@Nullable Overflow overflow) { this.overflow = overflow; return this; }
         public @NotNull Builder zIndex(@Nullable Integer zIndex) { this.zIndex = zIndex; return this; }
         public @NotNull Builder pointerEvents(@Nullable PointerEvents pointerEvents) { this.pointerEvents = pointerEvents; return this; }
@@ -288,10 +231,6 @@ public final class Style {
         public @NotNull Builder shadow(@Nullable Shadow shadow) { this.shadow = shadow; return this; }
         public @NotNull Builder opacity(@Nullable Float opacity) { this.opacity = opacity; return this; }
         public @NotNull Builder transform(@Nullable Transform2D transform) { this.transform = transform; return this; }
-        public @NotNull Builder fontSize(@Nullable Float fontSize) { this.fontSize = fontSize; return this; }
-        public @NotNull Builder lineHeight(@Nullable Float lineHeight) { this.lineHeight = lineHeight; return this; }
-        public @NotNull Builder textColor(@Nullable Rgba textColor) { this.textColor = textColor; return this; }
-        public @NotNull Builder textAlign(@Nullable TextAlign textAlign) { this.textAlign = textAlign; return this; }
 
         public @NotNull Style build() {
             return new Style(this);

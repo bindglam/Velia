@@ -206,10 +206,10 @@ class Painter {
         when (elem) {
             is Text -> {
                 val theme = node.theme()
-                val fontSize = style.fontSize() ?: theme.defaultFontSize()
-                val lineHeight = style.lineHeight() ?: (fontSize * 1.25f)
-                val color = style.textColor() ?: theme.textPrimary()
-                val align = style.textAlign() ?: TextAlign.LEFT
+                val fontSize = elem.fontSize() ?: theme.defaultFontSize()
+                val lineHeight = elem.lineHeight() ?: (fontSize * 1.25f)
+                val color = elem.color() ?: theme.textPrimary()
+                val align = elem.align()
                 primitives.add(
                     RenderPrimitive.Text(
                         node.nodeId,

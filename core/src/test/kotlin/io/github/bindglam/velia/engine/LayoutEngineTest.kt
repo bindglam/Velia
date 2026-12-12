@@ -30,12 +30,9 @@ class LayoutEngineTest {
         val app = UiApp.builder("flex-test", View {
             Flex.rowBuilder()
                 .key("row")
-                .modifier(
-                    Modifier.fill()
-                        .padding(20f)
-                        .gap(10f)
-                        .align(AlignItems.CENTER),
-                )
+                .gap(10f)
+                .align(AlignItems.CENTER)
+                .modifier(Modifier.fill().padding(20f))
                 .child(
                     Box.empty().key("fixed")
                         .modifier(Modifier.empty().size(200f, 100f)),
@@ -80,7 +77,8 @@ class LayoutEngineTest {
         val harness = HeadlessHarness()
         val app = UiApp.builder("col-test", View {
             Flex.columnBuilder()
-                .modifier(Modifier.empty().size(300f, 400f).justify(JustifyContent.SPACE_BETWEEN))
+                .justify(JustifyContent.SPACE_BETWEEN)
+                .modifier(Modifier.empty().size(300f, 400f))
                 .child(Box.empty().key("top").modifier(Modifier.empty().size(100f, 50f)))
                 .child(Box.empty().key("mid").modifier(Modifier.empty().size(100f, 50f)))
                 .child(Box.empty().key("bot").modifier(Modifier.empty().size(100f, 50f)))
@@ -98,7 +96,9 @@ class LayoutEngineTest {
         val harness = HeadlessHarness()
         val app = UiApp.builder("stack-test", View {
             Stack.builder()
-                .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER))
+                .justify(JustifyContent.CENTER)
+                .align(AlignItems.CENTER)
+                .modifier(Modifier.fill())
                 .child(Box.empty().key("center-box").modifier(Modifier.empty().size(200f, 100f)))
                 .child(
                     Box.empty().key("abs-badge").modifier(
@@ -147,7 +147,8 @@ class LayoutEngineTest {
             ScrollArea.builder(
                 Flex.columnBuilder()
                     .key("content")
-                    .modifier(Modifier.empty().fillWidth().gap(10f))
+                    .gap(10f)
+                    .modifier(Modifier.empty().fillWidth())
                     .child(
                         Text.builder(net.kyori.adventure.text.Component.text(
                             "This is a long wrapped description sentence inside a narrow scroll container",

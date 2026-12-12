@@ -146,24 +146,12 @@ public final class Modifier {
         return style(Style.builder().positionType(PositionType.ABSOLUTE).left(left).top(top).build());
     }
 
-    public @NotNull Modifier justify(@NotNull JustifyContent justify) {
-        return style(Style.builder().justifyContent(justify).build());
-    }
-
-    public @NotNull Modifier align(@NotNull AlignItems align) {
-        return style(Style.builder().alignItems(align).build());
-    }
-
     public @NotNull Modifier flexGrow(float flexGrow) {
         return style(Style.builder().flexGrow(flexGrow).build());
     }
 
     public @NotNull Modifier flexShrink(float flexShrink) {
         return style(Style.builder().flexShrink(flexShrink).build());
-    }
-
-    public @NotNull Modifier gap(float gap) {
-        return style(Style.builder().gap(gap).build());
     }
 
     public @NotNull Modifier overflow(@NotNull Overflow overflow) {
@@ -204,18 +192,6 @@ public final class Modifier {
 
     public @NotNull Modifier transform(@NotNull Transform2D transform) {
         return style(Style.builder().transform(transform).build());
-    }
-
-    public @NotNull Modifier fontSize(float fontSize) {
-        return style(Style.builder().fontSize(fontSize).build());
-    }
-
-    public @NotNull Modifier textColor(@NotNull Rgba textColor) {
-        return style(Style.builder().textColor(textColor).build());
-    }
-
-    public @NotNull Modifier textAlign(@NotNull TextAlign textAlign) {
-        return style(Style.builder().textAlign(textAlign).build());
     }
 
     public @NotNull Modifier when(@NotNull InteractionState state, @NotNull Style override) {

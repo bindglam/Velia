@@ -262,10 +262,10 @@ object ShopDemoApp {
             toastHandle = null
             val hostCtx = overlayContext ?: return
             val toastElem = Stack.builder()
+                .justify(JustifyContent.CENTER)
+                .align(AlignItems.END)
                 .modifier(
                     Modifier.fill()
-                        .justify(JustifyContent.CENTER)
-                        .align(AlignItems.END)
                         .padding(Insets.of(0f, 0f, 24f, 0f))
                         .pointerEvents(PointerEvents.NONE),
                 )
@@ -283,7 +283,8 @@ object ShopDemoApp {
                         .child(
                             Text.of(Component.text(message, NamedTextColor.WHITE, TextDecoration.BOLD))
                                 .key("shop-toast-text")
-                                .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                .fontSize(13f)
+                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                         )
                         .build(),
                 )
@@ -543,9 +544,9 @@ object ShopDemoApp {
                 .child(
                     Text.of(Component.text("우클릭 드래그: 360° 회전 · 파츠 호버: 상세 정보", NamedTextColor.GRAY))
                         .key("stage-legend")
+                        .fontSize(11f)
                         .modifier(
                             Modifier.empty()
-                                .fontSize(11f)
                                 .absolute(Length.px(12f), Length.px(270f))
                                 .pointerEvents(PointerEvents.NONE),
                         ),
@@ -583,14 +584,17 @@ object ShopDemoApp {
                             )
                             .child(
                                 Flex.columnBuilder()
-                                    .modifier(Modifier.empty().fillWidth().gap(3f).pointerEvents(PointerEvents.NONE))
+                                    .gap(3f)
+                                    .modifier(Modifier.empty().fillWidth().pointerEvents(PointerEvents.NONE))
                                     .child(
                                         Text.of(Component.text(title, NamedTextColor.WHITE, TextDecoration.BOLD))
-                                            .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                            .fontSize(13f)
+                                            .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                     )
                                     .child(
                                         Text.of(Component.text(note, NamedTextColor.GRAY))
-                                            .modifier(Modifier.empty().fontSize(11f).pointerEvents(PointerEvents.NONE)),
+                                            .fontSize(11f)
+                                            .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                     )
                                     .build(),
                             )
@@ -697,7 +701,8 @@ object ShopDemoApp {
                         )
                         .child(
                             Text.of(Component.text(label, if (selected) NamedTextColor.GOLD else NamedTextColor.WHITE, TextDecoration.BOLD))
-                                .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                .fontSize(12f)
+                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                         )
                         .build()
                 }
@@ -740,12 +745,14 @@ object ShopDemoApp {
                     val pct = value.coerceIn(0, 100)
                     val fillW = max(8f, (pct / 100f) * innerBarW)
                     return Flex.columnBuilder()
-                        .modifier(Modifier.empty().fillWidth().gap(4f))
+                        .gap(4f)
+                        .modifier(Modifier.empty().fillWidth())
                         .child(
                             Flex.rowBuilder()
-                                .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN))
-                                .child(Text.of(Component.text(label, NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(12f)))
-                                .child(Text.of(Component.text("$pct / 100", NamedTextColor.WHITE, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(12f)))
+                                .justify(JustifyContent.SPACE_BETWEEN)
+                                .modifier(Modifier.empty().fillWidth())
+                                .child(Text.of(Component.text(label, NamedTextColor.GRAY)).fontSize(12f))
+                                .child(Text.of(Component.text("$pct / 100", NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(12f))
                                 .build(),
                         )
                         .child(
@@ -789,10 +796,13 @@ object ShopDemoApp {
                     )
                     .child(
                         Flex.rowBuilder()
-                            .modifier(Modifier.fill().justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                            .justify(JustifyContent.SPACE_BETWEEN)
+                            .align(AlignItems.CENTER)
+                            .modifier(Modifier.fill())
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().align(AlignItems.CENTER).gap(10f))
+                                    .align(AlignItems.CENTER)
+                                    .gap(10f)
                                     .child(
                                         Box.builder()
                                             .modifier(
@@ -804,10 +814,12 @@ object ShopDemoApp {
                                             )
                                             .child(
                                                 Flex.rowBuilder()
-                                                    .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER))
+                                                    .justify(JustifyContent.CENTER)
+                                                    .align(AlignItems.CENTER)
+                                                    .modifier(Modifier.fill())
                                                     .child(
                                                         Text.of(Component.text("V", NamedTextColor.GOLD, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(16f)),
+                                                            .fontSize(16f),
                                                     )
                                                     .build(),
                                             )
@@ -815,15 +827,15 @@ object ShopDemoApp {
                                     )
                                     .child(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.empty().gap(1f))
+                                            .gap(1f)
                                             .child(
                                                 Text.of(Component.text("발할라 길드 상점", NamedTextColor.WHITE, TextDecoration.BOLD))
                                                     .key("shop-title")
-                                                    .modifier(Modifier.empty().fontSize(19f)),
+                                                    .fontSize(19f),
                                             )
                                             .child(
                                                 Text.of(Component.text("시즌 4 · 한정 특가 보급소", NamedTextColor.GOLD))
-                                                    .modifier(Modifier.empty().fontSize(11f)),
+                                                    .fontSize(11f),
                                             )
                                             .build(),
                                     )
@@ -831,7 +843,8 @@ object ShopDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().align(AlignItems.CENTER).gap(6f))
+                                    .align(AlignItems.CENTER)
+                                    .gap(6f)
                                     .child(
                                         pillButton("cat-all", "전체", category == null) { s ->
                                             selectedCategory.set(null)
@@ -850,12 +863,13 @@ object ShopDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().align(AlignItems.CENTER).gap(8f))
+                                    .align(AlignItems.CENTER)
+                                    .gap(8f)
                                     .child(
                                         Box.of(
                                             Text.of(Component.text("${formatNum(gold)} G", NamedTextColor.GOLD, TextDecoration.BOLD))
                                                 .key("wallet-gold-text")
-                                                .modifier(Modifier.empty().fontSize(13f)),
+                                                .fontSize(13f),
                                         ).key("wallet-gold")
                                             .modifier(
                                                 Modifier.empty()
@@ -869,7 +883,7 @@ object ShopDemoApp {
                                         Box.of(
                                             Text.of(Component.text("${formatNum(crystal)} ◆", NamedTextColor.AQUA, TextDecoration.BOLD))
                                                 .key("wallet-crystal-text")
-                                                .modifier(Modifier.empty().fontSize(13f)),
+                                                .fontSize(13f),
                                         ).key("wallet-crystal")
                                             .modifier(
                                                 Modifier.empty()
@@ -908,7 +922,8 @@ object ShopDemoApp {
                                             )
                                             .child(
                                                 Text.of(Component.text("닫기", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                    .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                                    .fontSize(12f)
+                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                             )
                                             .build(),
                                     )
@@ -967,22 +982,28 @@ object ShopDemoApp {
                         )
                         .child(
                             Flex.rowBuilder()
-                                .modifier(Modifier.fill().align(AlignItems.CENTER).gap(12f).pointerEvents(PointerEvents.NONE))
+                                .align(AlignItems.CENTER)
+                                .gap(12f)
+                                .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                 .child(iconOrBadge(item, 44f))
                                 .child(
                                     Flex.columnBuilder()
-                                        .modifier(Modifier.empty().flexGrow(1f).gap(4f).pointerEvents(PointerEvents.NONE))
+                                        .gap(4f)
+                                        .modifier(Modifier.empty().flexGrow(1f).pointerEvents(PointerEvents.NONE))
                                         .child(
                                             Text.of(metaLine)
-                                                .modifier(Modifier.empty().fontSize(11f).pointerEvents(PointerEvents.NONE)),
+                                                .fontSize(11f)
+                                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                         )
                                         .child(
                                             Text.of(Component.text(item.name, NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                .modifier(Modifier.empty().fontSize(15f).pointerEvents(PointerEvents.NONE)),
+                                                .fontSize(15f)
+                                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                         )
                                         .child(
                                             Text.of(formatPriceComponent(item))
-                                                .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                                .fontSize(13f)
+                                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                         )
                                         .build(),
                                 )
@@ -1004,7 +1025,8 @@ object ShopDemoApp {
                                         )
                                         .child(
                                             Text.of(Component.text(if (soldOut) "품절" else "담기 +", if (soldOut) NamedTextColor.RED else NamedTextColor.GOLD, TextDecoration.BOLD))
-                                                .modifier(Modifier.empty().fontSize(12f).pointerEvents(PointerEvents.NONE)),
+                                                .fontSize(12f)
+                                                .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                         )
                                         .build(),
                                 )
@@ -1025,17 +1047,21 @@ object ShopDemoApp {
                     )
                     .child(
                         Flex.columnBuilder()
-                            .modifier(Modifier.fill().gap(12f))
+                            .gap(12f)
+                            .modifier(Modifier.fill())
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().height(Length.px(38f)).justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                                    .justify(JustifyContent.SPACE_BETWEEN)
+                                    .align(AlignItems.CENTER)
+                                    .modifier(Modifier.empty().fillWidth().height(Length.px(38f)))
                                     .child(
                                         Flex.rowBuilder()
-                                            .modifier(Modifier.empty().align(AlignItems.CENTER).gap(8f))
+                                            .align(AlignItems.CENTER)
+                                            .gap(8f)
                                             .child(
                                                 Text.of(Component.text("상품 ${filteredItems.size}종", NamedTextColor.WHITE, TextDecoration.BOLD))
                                                     .key("catalog-count")
-                                                    .modifier(Modifier.empty().fontSize(15f)),
+                                                    .fontSize(15f),
                                             )
                                             .child(
                                                 pillButton("toggle-sale", "특가 할인만", onlySale, roseAccent) { s ->
@@ -1048,7 +1074,8 @@ object ShopDemoApp {
                                     )
                                     .child(
                                         Flex.rowBuilder()
-                                            .modifier(Modifier.empty().align(AlignItems.CENTER).gap(6f))
+                                            .align(AlignItems.CENTER)
+                                            .gap(6f)
                                             .children(SortMode.entries.map { m ->
                                                 pillButton("sort-${m.id}", m.label, sort == m, crystalAccent) { s ->
                                                     sortMode.set(m)
@@ -1077,7 +1104,7 @@ object ShopDemoApp {
                             )
                             .child(
                                 Text.of(Component.text("좌클릭: 선택/담기 · 우클릭 드래그: 3D 회전 · 휠: 스크롤/수량 조절 · Shift: 닫기", NamedTextColor.GRAY))
-                                    .modifier(Modifier.empty().fontSize(12f)),
+                                    .fontSize(12f),
                             )
                             .build(),
                     )
@@ -1113,17 +1140,21 @@ object ShopDemoApp {
                     )
                     .child(
                         Flex.columnBuilder()
-                            .modifier(Modifier.fill().gap(10f))
+                            .gap(10f)
+                            .modifier(Modifier.fill())
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                                    .justify(JustifyContent.SPACE_BETWEEN)
+                                    .align(AlignItems.CENTER)
+                                    .modifier(Modifier.empty().fillWidth())
                                     .child(
                                         Flex.rowBuilder()
-                                            .modifier(Modifier.empty().align(AlignItems.CENTER).gap(6f))
+                                            .align(AlignItems.CENTER)
+                                            .gap(6f)
                                             .child(
                                                 Box.of(
                                                     Text.of(Component.text(selectedItem.rarity.label, selectedItem.rarity.textColor, TextDecoration.BOLD))
-                                                        .modifier(Modifier.empty().fontSize(11f)),
+                                                        .fontSize(11f),
                                                 ).modifier(
                                                     Modifier.empty()
                                                         .padding(Insets.symmetric(4f, 9f))
@@ -1136,7 +1167,7 @@ object ShopDemoApp {
                                                 if (selectedItem.discountPct > 0) {
                                                     Box.of(
                                                         Text.of(Component.text("-${selectedItem.discountPct}% 특가", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(11f)),
+                                                            .fontSize(11f),
                                                     ).modifier(
                                                         Modifier.empty()
                                                             .padding(Insets.symmetric(4f, 8f))
@@ -1158,7 +1189,7 @@ object ShopDemoApp {
                                                     TextDecoration.BOLD,
                                                 ),
                                             ).key("detail-stock-badge")
-                                                .modifier(Modifier.empty().fontSize(11f)),
+                                                .fontSize(11f),
                                         ).modifier(
                                             Modifier.empty()
                                                 .padding(Insets.symmetric(4f, 8f))
@@ -1171,11 +1202,11 @@ object ShopDemoApp {
                             .child(
                                 Text.of(Component.text(selectedItem.name, NamedTextColor.WHITE, TextDecoration.BOLD))
                                     .key("detail-title")
-                                    .modifier(Modifier.empty().fontSize(22f)),
+                                    .fontSize(22f),
                             )
                             .child(
                                 Text.of(Component.text(selectedItem.description, NamedTextColor.GRAY))
-                                    .modifier(Modifier.empty().fontSize(13f)),
+                                    .fontSize(13f),
                             )
                             .child(
                                 Box.builder()
@@ -1193,7 +1224,8 @@ object ShopDemoApp {
                             )
                             .child(
                                 Flex.columnBuilder()
-                                    .modifier(Modifier.empty().fillWidth().gap(8f))
+                                    .gap(8f)
+                                    .modifier(Modifier.empty().fillWidth())
                                     .child(buildStatBar("detail-stat-1", selectedItem.stat1Label, selectedItem.stat1, selectedItem.rarity.color))
                                     .child(buildStatBar("detail-stat-2", selectedItem.stat2Label, selectedItem.stat2, crystalAccent))
                                     .child(buildStatBar("detail-stat-3", selectedItem.stat3Label, selectedItem.stat3, emeraldAccent))
@@ -1201,10 +1233,13 @@ object ShopDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().height(Length.px(52f)).justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                                    .justify(JustifyContent.SPACE_BETWEEN)
+                                    .align(AlignItems.CENTER)
+                                    .modifier(Modifier.empty().fillWidth().height(Length.px(52f)))
                                     .child(
                                         Flex.rowBuilder()
-                                            .modifier(Modifier.empty().align(AlignItems.CENTER).gap(6f))
+                                            .align(AlignItems.CENTER)
+                                            .gap(6f)
                                             .child(
                                                 pillButton("qty-minus", "−", false) { s -> adjustQty(-1, s) },
                                             )
@@ -1224,10 +1259,13 @@ object ShopDemoApp {
                                                     )
                                                     .child(
                                                         Flex.rowBuilder()
-                                                            .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).pointerEvents(PointerEvents.NONE))
+                                                            .justify(JustifyContent.CENTER)
+                                                            .align(AlignItems.CENTER)
+                                                            .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                                             .child(
                                                                 Text.of(Component.text("${clampedQty}개", NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                                    .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                                                    .fontSize(13f)
+                                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                             )
                                                             .build(),
                                                     )
@@ -1248,7 +1286,8 @@ object ShopDemoApp {
                                     )
                                     .child(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.empty().align(AlignItems.END).gap(2f))
+                                            .align(AlignItems.END)
+                                            .gap(2f)
                                             .child(
                                                 Text.of(
                                                     Component.empty()
@@ -1261,19 +1300,19 @@ object ShopDemoApp {
                                                             ),
                                                         ),
                                                 ).key("detail-total")
-                                                    .modifier(Modifier.empty().fontSize(16f)),
+                                                    .fontSize(16f),
                                             )
                                             .child(
                                                 if (clampedQty > 0 && !affordable) {
                                                     Text.of(Component.text("잔액 부족", NamedTextColor.RED, TextDecoration.BOLD))
-                                                        .modifier(Modifier.empty().fontSize(11f))
+                                                        .fontSize(11f)
                                                 } else if (selectedItem.savingsPerUnit > 0 && clampedQty > 0) {
                                                     Text.of(
                                                         Component.text(
                                                             "${formatNum(selectedItem.savingsPerUnit * clampedQty)} ${selectedItem.currency.symbol} 절약",
                                                             NamedTextColor.GREEN,
                                                         ),
-                                                    ).modifier(Modifier.empty().fontSize(11f))
+                                                    ).fontSize(11f)
                                                 } else {
                                                     Element.empty()
                                                 },
@@ -1284,7 +1323,8 @@ object ShopDemoApp {
                             )
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().fillWidth().height(Length.px(48f)).gap(10f))
+                                    .gap(10f)
+                                    .modifier(Modifier.empty().fillWidth().height(Length.px(48f)))
                                     .child(
                                         Box.builder()
                                             .key("btn-add-cart")
@@ -1309,10 +1349,13 @@ object ShopDemoApp {
                                             )
                                             .child(
                                                 Flex.rowBuilder()
-                                                    .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).pointerEvents(PointerEvents.NONE))
+                                                    .justify(JustifyContent.CENTER)
+                                                    .align(AlignItems.CENTER)
+                                                    .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                                     .child(
                                                         Text.of(Component.text("장바구니 담기", NamedTextColor.AQUA, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(14f).pointerEvents(PointerEvents.NONE)),
+                                                            .fontSize(14f)
+                                                            .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                     )
                                                     .build(),
                                             )
@@ -1340,7 +1383,9 @@ object ShopDemoApp {
                                             )
                                             .child(
                                                 Flex.rowBuilder()
-                                                    .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).pointerEvents(PointerEvents.NONE))
+                                                    .justify(JustifyContent.CENTER)
+                                                    .align(AlignItems.CENTER)
+                                                    .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                                     .child(
                                                         Text.of(
                                                             Component.text(
@@ -1348,7 +1393,7 @@ object ShopDemoApp {
                                                                 if (selectedStock <= 0) NamedTextColor.RED else NamedTextColor.BLACK,
                                                                 TextDecoration.BOLD,
                                                             ),
-                                                        ).modifier(Modifier.empty().fontSize(14f).pointerEvents(PointerEvents.NONE)),
+                                                        ).fontSize(14f).modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                     )
                                                     .build(),
                                             )
@@ -1368,14 +1413,18 @@ object ShopDemoApp {
                     }
                     val cartBody: Element = if (cartEntries.isEmpty()) {
                         Flex.columnBuilder()
-                            .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).gap(6f))
-                            .child(Text.of(Component.text("장바구니가 비어 있습니다.", NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(14f)))
-                            .child(Text.of(Component.text("왼쪽 목록에서 '담기 +'를 눌러 추가하세요.", NamedTextColor.DARK_GRAY)).modifier(Modifier.empty().fontSize(12f)))
+                            .justify(JustifyContent.CENTER)
+                            .align(AlignItems.CENTER)
+                            .gap(6f)
+                            .modifier(Modifier.fill())
+                            .child(Text.of(Component.text("장바구니가 비어 있습니다.", NamedTextColor.GRAY)).fontSize(14f))
+                            .child(Text.of(Component.text("왼쪽 목록에서 '담기 +'를 눌러 추가하세요.", NamedTextColor.DARK_GRAY)).fontSize(12f))
                             .build()
                     } else {
                         ScrollArea.builder(
                             Flex.columnBuilder()
-                                .modifier(Modifier.empty().fillWidth().gap(8f))
+                                .gap(8f)
+                                .modifier(Modifier.empty().fillWidth())
                                 .children(cartEntries.map { (cItem, cQty) ->
                                     val cStock = stocks[cItem.id] ?: 0
                                     Box.builder()
@@ -1391,24 +1440,28 @@ object ShopDemoApp {
                                         )
                                         .child(
                                             Flex.rowBuilder()
-                                                .modifier(Modifier.fill().align(AlignItems.CENTER).gap(8f))
+                                                .align(AlignItems.CENTER)
+                                                .gap(8f)
+                                                .modifier(Modifier.fill())
                                                 .child(iconOrBadge(cItem, 34f))
                                                 .child(
                                                     Flex.columnBuilder()
-                                                        .modifier(Modifier.empty().flexGrow(1f).gap(2f))
+                                                        .gap(2f)
+                                                        .modifier(Modifier.empty().flexGrow(1f))
                                                         .child(
                                                             Text.of(Component.text(cItem.name, cItem.rarity.textColor, TextDecoration.BOLD))
-                                                                .modifier(Modifier.empty().fontSize(13f)),
+                                                                .fontSize(13f),
                                                         )
                                                         .child(
                                                             Text.of(formatPriceComponent(cItem, cQty))
-                                                                .modifier(Modifier.empty().fontSize(12f)),
+                                                                .fontSize(12f),
                                                         )
                                                         .build(),
                                                 )
                                                 .child(
                                                     Flex.rowBuilder()
-                                                        .modifier(Modifier.empty().align(AlignItems.CENTER).gap(4f))
+                                                        .align(AlignItems.CENTER)
+                                                        .gap(4f)
                                                         .child(
                                                             pillButton("cart-dec-${cItem.id}", "−", false) { s ->
                                                                 val next = cart.toMutableMap()
@@ -1420,7 +1473,7 @@ object ShopDemoApp {
                                                         .child(
                                                             Text.of(Component.text("${cQty}", NamedTextColor.WHITE, TextDecoration.BOLD))
                                                                 .key("cart-qty-${cItem.id}")
-                                                                .modifier(Modifier.empty().fontSize(12f)),
+                                                                .fontSize(12f),
                                                         )
                                                         .child(
                                                             pillButton("cart-inc-${cItem.id}", "+", false) { s ->
@@ -1476,14 +1529,17 @@ object ShopDemoApp {
                                     )
                                     .child(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.fill().gap(12f))
+                                            .gap(12f)
+                                            .modifier(Modifier.fill())
                                             .child(
                                                 Flex.rowBuilder()
-                                                    .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN).align(AlignItems.CENTER))
+                                                    .justify(JustifyContent.SPACE_BETWEEN)
+                                                    .align(AlignItems.CENTER)
+                                                    .modifier(Modifier.empty().fillWidth())
                                                     .child(
                                                         Text.of(Component.text("장바구니 (${summary.totalUnits}개)", NamedTextColor.WHITE, TextDecoration.BOLD))
                                                             .key("cart-title")
-                                                            .modifier(Modifier.empty().fontSize(18f)),
+                                                            .fontSize(18f),
                                                     )
                                                     .child(
                                                         pillButton("cart-close", "닫기", false, roseAccent) { s ->
@@ -1496,19 +1552,22 @@ object ShopDemoApp {
                                             .child(cartBody)
                                             .child(
                                                 Flex.columnBuilder()
-                                                    .modifier(Modifier.empty().fillWidth().gap(8f))
+                                                    .gap(8f)
+                                                    .modifier(Modifier.empty().fillWidth())
                                                     .child(
                                                         Flex.rowBuilder()
-                                                            .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN))
-                                                            .child(Text.of(Component.text("골드 합계", NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(13f)))
-                                                            .child(Text.of(Component.text("${formatNum(summary.totalGold)} G", NamedTextColor.GOLD, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(14f)))
+                                                            .justify(JustifyContent.SPACE_BETWEEN)
+                                                            .modifier(Modifier.empty().fillWidth())
+                                                            .child(Text.of(Component.text("골드 합계", NamedTextColor.GRAY)).fontSize(13f))
+                                                            .child(Text.of(Component.text("${formatNum(summary.totalGold)} G", NamedTextColor.GOLD, TextDecoration.BOLD)).fontSize(14f))
                                                             .build(),
                                                     )
                                                     .child(
                                                         Flex.rowBuilder()
-                                                            .modifier(Modifier.empty().fillWidth().justify(JustifyContent.SPACE_BETWEEN))
-                                                            .child(Text.of(Component.text("크리스탈 합계", NamedTextColor.GRAY)).modifier(Modifier.empty().fontSize(13f)))
-                                                            .child(Text.of(Component.text("${formatNum(summary.totalCrystal)} ◆", NamedTextColor.AQUA, TextDecoration.BOLD)).modifier(Modifier.empty().fontSize(14f)))
+                                                            .justify(JustifyContent.SPACE_BETWEEN)
+                                                            .modifier(Modifier.empty().fillWidth())
+                                                            .child(Text.of(Component.text("크리스탈 합계", NamedTextColor.GRAY)).fontSize(13f))
+                                                            .child(Text.of(Component.text("${formatNum(summary.totalCrystal)} ◆", NamedTextColor.AQUA, TextDecoration.BOLD)).fontSize(14f))
                                                             .build(),
                                                     )
                                                     .child(
@@ -1518,14 +1577,15 @@ object ShopDemoApp {
                                                                     "특가 절약: ${formatNum(summary.totalGoldSavings)} G · ${formatNum(summary.totalCrystalSavings)} ◆",
                                                                     NamedTextColor.GREEN,
                                                                 ),
-                                                            ).modifier(Modifier.empty().fontSize(12f))
+                                                            ).fontSize(12f)
                                                         } else {
                                                             Element.empty()
                                                         },
                                                     )
                                                     .child(
                                                         Flex.rowBuilder()
-                                                            .modifier(Modifier.empty().fillWidth().gap(8f))
+                                                            .gap(8f)
+                                                            .modifier(Modifier.empty().fillWidth())
                                                             .child(
                                                                 pillButton("cart-clear", "비우기", false, roseAccent) { s ->
                                                                     cartMap.set(emptyMap())
@@ -1550,10 +1610,13 @@ object ShopDemoApp {
                                                                     )
                                                                     .child(
                                                                         Flex.rowBuilder()
-                                                                            .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).pointerEvents(PointerEvents.NONE))
+                                                                            .justify(JustifyContent.CENTER)
+                                                                            .align(AlignItems.CENTER)
+                                                                            .modifier(Modifier.fill().pointerEvents(PointerEvents.NONE))
                                                                             .child(
                                                                                 Text.of(Component.text("일괄 결제하기", NamedTextColor.BLACK, TextDecoration.BOLD))
-                                                                                    .modifier(Modifier.empty().fontSize(14f).pointerEvents(PointerEvents.NONE)),
+                                                                                    .fontSize(14f)
+                                                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                                             )
                                                                             .build(),
                                                                     )
@@ -1593,10 +1656,10 @@ object ShopDemoApp {
                         30,
                         Box.builder()
                             .key("checkout-backdrop")
+                            .justify(JustifyContent.CENTER)
+                            .align(AlignItems.CENTER)
                             .modifier(
                                 Modifier.fill()
-                                    .justify(JustifyContent.CENTER)
-                                    .align(AlignItems.CENTER)
                                     .background(Rgba.hex(0x040712, 0.74f))
                                     .onClick { checkoutRequest.set(null) },
                             )
@@ -1614,17 +1677,19 @@ object ShopDemoApp {
                                     )
                                     .child(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.fill().justify(JustifyContent.SPACE_BETWEEN))
+                                            .justify(JustifyContent.SPACE_BETWEEN)
+                                            .modifier(Modifier.fill())
                                             .child(
                                                 Flex.columnBuilder()
-                                                    .modifier(Modifier.empty().fillWidth().gap(8f))
+                                                    .gap(8f)
+                                                    .modifier(Modifier.empty().fillWidth())
                                                     .child(
                                                         Text.of(Component.text("구매 결제 확인", NamedTextColor.GOLD, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(19f)),
+                                                            .fontSize(19f),
                                                     )
                                                     .child(
                                                         Text.of(Component.text(headline, NamedTextColor.WHITE, TextDecoration.BOLD))
-                                                            .modifier(Modifier.empty().fontSize(15f)),
+                                                            .fontSize(15f),
                                                     )
                                                     .child(
                                                         Text.of(
@@ -1632,7 +1697,7 @@ object ShopDemoApp {
                                                                 "결제 금액: ${formatNum(gCost)} G · ${formatNum(cCost)} ◆",
                                                                 NamedTextColor.AQUA,
                                                             ),
-                                                        ).modifier(Modifier.empty().fontSize(13f)),
+                                                        ).fontSize(13f),
                                                     )
                                                     .child(
                                                         Text.of(
@@ -1640,13 +1705,15 @@ object ShopDemoApp {
                                                                 "결제 후 잔액: ${formatNum(gold - gCost)} G · ${formatNum(crystal - cCost)} ◆",
                                                                 NamedTextColor.GRAY,
                                                             ),
-                                                        ).modifier(Modifier.empty().fontSize(12f)),
+                                                        ).fontSize(12f),
                                                     )
                                                     .build(),
                                             )
                                             .child(
                                                 Flex.rowBuilder()
-                                                    .modifier(Modifier.empty().fillWidth().justify(JustifyContent.END).gap(10f))
+                                                    .justify(JustifyContent.END)
+                                                    .gap(10f)
+                                                    .modifier(Modifier.empty().fillWidth())
                                                     .child(
                                                         pillButton("checkout-cancel", "취소", false, roseAccent) { s ->
                                                             checkoutRequest.set(null)
@@ -1671,7 +1738,8 @@ object ShopDemoApp {
                                                             )
                                                             .child(
                                                                 Text.of(Component.text("결제 확정", NamedTextColor.BLACK, TextDecoration.BOLD))
-                                                                    .modifier(Modifier.empty().fontSize(13f).pointerEvents(PointerEvents.NONE)),
+                                                                    .fontSize(13f)
+                                                                    .modifier(Modifier.empty().pointerEvents(PointerEvents.NONE)),
                                                             )
                                                             .build(),
                                                     )
@@ -1688,15 +1756,19 @@ object ShopDemoApp {
                 }
 
                 val shell = Box.builder()
-                    .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER))
+                    .justify(JustifyContent.CENTER)
+                    .align(AlignItems.CENTER)
+                    .modifier(Modifier.fill())
                     .child(
                         Flex.columnBuilder()
                             .key("shop-shell")
-                            .modifier(Modifier.empty().size(SHELL_WIDTH, SHELL_HEIGHT).gap(14f))
+                            .gap(14f)
+                            .modifier(Modifier.empty().size(SHELL_WIDTH, SHELL_HEIGHT))
                             .child(header)
                             .child(
                                 Flex.rowBuilder()
-                                    .modifier(Modifier.empty().size(SHELL_WIDTH, BODY_HEIGHT).gap(16f))
+                                    .gap(16f)
+                                    .modifier(Modifier.empty().size(SHELL_WIDTH, BODY_HEIGHT))
                                     .child(catalogPanel)
                                     .child(detailPanel)
                                     .build(),

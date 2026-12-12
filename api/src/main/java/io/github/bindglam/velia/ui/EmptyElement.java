@@ -1,7 +1,5 @@
 package io.github.bindglam.velia.ui;
 
-import io.github.bindglam.velia.style.Modifier;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public final class EmptyElement implements Element {
@@ -13,10 +11,5 @@ public final class EmptyElement implements Element {
     @Override
     public @Nullable String key() {
         return null;
-    }
-
-    @Override
-    public @NotNull Modifier modifier() {
-        return Modifier.empty();
     }
 }

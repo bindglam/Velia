@@ -42,7 +42,10 @@ class WeaponsShowcaseHeadlessTest {
             val part = ctx.watch(hoveredPart)
 
             Flex.rowBuilder()
-                .modifier(Modifier.fill().justify(JustifyContent.CENTER).align(AlignItems.CENTER).gap(16f))
+                .justify(JustifyContent.CENTER)
+                .align(AlignItems.CENTER)
+                .gap(16f)
+                .modifier(Modifier.fill())
                 .child(
                     Box.builder()
                         .key("list-panel")
@@ -55,12 +58,14 @@ class WeaponsShowcaseHeadlessTest {
                         )
                         .child(
                             Flex.columnBuilder()
-                                .modifier(Modifier.fill().gap(10f))
+                                .gap(10f)
+                                .modifier(Modifier.fill())
                                 .child(Text.of("Weapons").key("title"))
                                 .child(
                                     ScrollArea.builder(
                                         Flex.columnBuilder()
-                                            .modifier(Modifier.empty().fillWidth().gap(8f))
+                                            .gap(8f)
+                                            .modifier(Modifier.empty().fillWidth())
                                             .children(weapons.map { w ->
                                                 val isSel = selected?.id == w.id
                                                 Box.builder()
@@ -107,7 +112,8 @@ class WeaponsShowcaseHeadlessTest {
                             )
                             .child(
                                 Flex.columnBuilder()
-                                    .modifier(Modifier.fill().gap(12f))
+                                    .gap(12f)
+                                    .modifier(Modifier.fill())
                                     .child(Text.of(selected.name).key("inspect-title"))
                                     .child(
                                         Model3D.builder()

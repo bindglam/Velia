@@ -21,7 +21,9 @@ public sealed interface Element permits
 
     @Nullable String key();
 
-    @NotNull Modifier modifier();
+    default @NotNull Modifier modifier() {
+        return Modifier.empty();
+    }
 
     static @NotNull EmptyElement empty() {
         return EmptyElement.INSTANCE;
