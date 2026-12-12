@@ -47,6 +47,7 @@ All responses and code decisions must be grounded strictly in observed files, sy
   - Do not re-add dead fields like `Style.flexDirection` or `Text`/`Container` properties onto `Modifier`.
 - **Non-Visual Wrappers**: `Element.modifier()` has a default implementation returning `Modifier.empty()`. Wrappers such as `EmptyElement`, `ContextProvider`, and `OverlayPortal` do not carry unused `Modifier` fields.
 - **Text Metrics & Fonts**: Custom font registration (`FontAsset`) and `java.awt.Font` measurements were intentionally removed. Text layout uses `DefaultTextMetricsProvider` (pure heuristic width calculation, no AWT dependency). Plugins needing custom fonts can supply them via external resource packs and Adventure `Component.font(...)`.
+- **Transitions on Scrolled / Panned Elements**: Avoid `Transition.all` / `transitionAll` on elements whose position or size changes continuously via `ScrollArea` scrolling or pan/zoom (`SkillTreeDemoApp`, `WeaponsDemoApp`, `ReactorStudioDemoApp`), because `TransitionProperty.ALL` enables `TransitionProperty.LAYOUT` lag. Scope hover/selection transitions to visual properties (`TransitionProperty.BACKGROUND`, `TransitionProperty.BORDER`, `OPACITY`, `TRANSFORM`) via `Transition.of(...)` or `ModifierDsl.transition(spec, ...)`. Genuine `LAYOUT` transitions propagate their animated bounds delta to non-animated descendants in `Painter.paintNode`.
 
 ---
 
@@ -91,4 +92,5 @@ All responses and code decisions must be grounded strictly in observed files, sy
 ## 6. Git Conventions
 
 - Use concise Conventional Commit messages (`feat:`, `refactor:`, `fix:`, `chore:`).
+- After completing any code/config change task (when not explicitly committing), include a concise suggested Conventional Commit message (or split commit suggestions when multiple logical changes are uncommitted) at the end of the reply.
 - Do **not** run `git push` unless explicitly requested by the user.
