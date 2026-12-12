@@ -738,7 +738,13 @@ object ReactorStudioDemoApp {
                 val accent = theme.accentColor()
                 val panelBg = theme.surfaceColor()
                 val panelBorder = Border.of(1.5f, theme.borderColor())
-                val tween3 = Transition.all(AnimationSpec.tween(3, Easing.EASE_OUT_QUAD))
+                val tween3 = Transition.of(
+                    AnimationSpec.tween(3, Easing.EASE_OUT_QUAD),
+                    TransitionProperty.BACKGROUND,
+                    TransitionProperty.BORDER,
+                    TransitionProperty.OPACITY,
+                    TransitionProperty.TRANSFORM,
+                )
                 val springLayout = Transition.of(
                     AnimationSpec.spring(240f, 18f),
                     TransitionProperty.LAYOUT,

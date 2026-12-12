@@ -2,6 +2,7 @@ package io.github.bindglam.velia.dsl
 
 import io.github.bindglam.velia.animation.AnimationSpec
 import io.github.bindglam.velia.animation.Transition
+import io.github.bindglam.velia.animation.TransitionProperty
 import io.github.bindglam.velia.event.EventPhase
 import io.github.bindglam.velia.event.UiEvent
 import io.github.bindglam.velia.event.UiEventHandler
@@ -202,6 +203,9 @@ class ModifierDsl(base: Modifier = Modifier.empty()) {
     fun disabledStyle(block: StyleDsl.() -> Unit) { onState(InteractionState.DISABLED, block) }
 
     fun transition(transition: Transition) { current = current.transition(transition) }
+    fun transition(spec: AnimationSpec, vararg properties: TransitionProperty) {
+        current = current.transition(Transition.of(spec, *properties))
+    }
     fun transitionAll(spec: AnimationSpec) { current = current.transition(Transition.all(spec)) }
 
     fun selected(selected: Boolean = true) { current = current.selected(selected) }

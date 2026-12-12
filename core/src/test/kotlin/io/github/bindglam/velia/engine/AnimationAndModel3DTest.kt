@@ -3,7 +3,9 @@ package io.github.bindglam.velia.engine
 import io.github.bindglam.velia.animation.AnimationSpec
 import io.github.bindglam.velia.animation.Easing
 import io.github.bindglam.velia.animation.Transition
+import io.github.bindglam.velia.animation.TransitionProperty
 import io.github.bindglam.velia.event.MouseButton
+import io.github.bindglam.velia.geometry.Insets
 import io.github.bindglam.velia.geometry.Rgba
 import io.github.bindglam.velia.geometry.Transform3D
 import io.github.bindglam.velia.geometry.Vec2
@@ -13,6 +15,7 @@ import io.github.bindglam.velia.reactive.State
 import io.github.bindglam.velia.render.RenderPrimitive
 import io.github.bindglam.velia.runtime.BackdropConfig
 import io.github.bindglam.velia.runtime.UiApp
+import io.github.bindglam.velia.style.Length
 import io.github.bindglam.velia.style.Modifier
 import io.github.bindglam.velia.style.OutlineStyle
 import io.github.bindglam.velia.ui.*
@@ -185,5 +188,68 @@ class AnimationAndModel3DTest {
         // Rotate to rotY = 180 deg (6 more ticks): orb swings to -X, leaving center cursor
         harness.tick(session, 6)
         assertFalse(harness.backend.latestPrimitives<RenderPrimitive.Model3DPart>().single().outline().enabled())
+    }
+
+    @Test
+    fun `parent layout transition propagates animated offset to non-animated child without double-offsetting own layout transition`() {
+        val harness = HeadlessHarness()
+        val shifted = State.mutable(false)
+
+        val app = UiApp.builder("anim-parent-offset-test", View { ctx ->
+            val isShifted = ctx.watch(shifted)
+            Box.builder()
+                .modifier(Modifier.fill())
+                .child(
+                    Box.builder()
+                        .key("outer-card")
+                        .modifier(
+                            Modifier.empty()
+                                .absolute(Length.px(if (isShifted) 200f else 0f), Length.px(0f))
+                                .size(200f, 120f)
+                                .padding(Insets.all(20f))
+                                .background(Rgba.hex(0x1E293B))
+                                .transition(Transition.of(AnimationSpec.tween(4, Easing.LINEAR), TransitionProperty.LAYOUT)),
+                        )
+                        .child(
+                            Flex.columnBuilder()
+                                .modifier(Modifier.fill())
+                                .child(Text.of("Locked Child").key("locked-child"))
+                                .child(
+                                    Box.empty()
+                                        .key("self-animated-child")
+                                        .modifier(
+                                            Modifier.empty()
+                                                .size(if (isShifted) 80f else 40f, 20f)
+                                                .background(Rgba.hex(0x38BDF8))
+                                                .transition(Transition.of(AnimationSpec.tween(4, Easing.LINEAR), TransitionProperty.LAYOUT)),
+                                        ),
+                                )
+                                .build(),
+                        )
+                        .build(),
+                )
+                .build()
+        }).viewport(Viewport(600f, 300f, 0f))
+            .backdrop(BackdropConfig.NONE)
+            .build()
+
+        val session = harness.open(app)
+        shifted.set(true)
+        harness.tick(session, 2)
+
+        val outerRect = harness.backend.latestPrimitives<RenderPrimitive.RoundedRect>()
+            .first { it.nodeId().endsWith(":outer-card") }
+            .bounds()
+        val childText = harness.backend.latestPrimitives<RenderPrimitive.Text>()
+            .first { it.nodeId().endsWith(":locked-child") }
+            .bounds()
+        val selfAnimChild = harness.backend.latestPrimitives<RenderPrimitive.RoundedRect>()
+            .first { it.nodeId().endsWith(":self-animated-child") }
+            .bounds()
+
+        assertEquals(100f, outerRect.x(), 0.5f)
+        assertEquals(outerRect.x() + 20f, childText.x(), 0.5f)
+        assertEquals(outerRect.x() + 20f, selfAnimChild.x(), 0.5f)
+        assertEquals(60f, selfAnimChild.width(), 0.5f)
     }
 }

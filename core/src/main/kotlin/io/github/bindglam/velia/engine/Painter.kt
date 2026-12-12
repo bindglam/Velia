@@ -142,6 +142,7 @@ class Painter {
     private fun paintNode(
         node: UiNode,
         offset: Vec2,
+        ancestorAnimOffset: Vec2 = Vec2.ZERO,
         parentOpacity: Float,
         primitives: MutableList<RenderPrimitive>,
         collectedPortals: MutableList<UiNode>,
@@ -171,8 +172,18 @@ class Painter {
             return
         }
 
-        val baseBounds = node.animatedBounds?.current ?: node.bounds
-        val bounds = if (offset == Vec2.ZERO) baseBounds else baseBounds.translate(offset.x(), offset.y())
+        val animBounds = node.animatedBounds?.current
+        val ownAnimOffset = if (animBounds != null) {
+            Vec2.of(animBounds.x() - node.bounds.x(), animBounds.y() - node.bounds.y())
+        } else {
+            ancestorAnimOffset
+        }
+        val effectiveOffset = offset.add(ownAnimOffset)
+        val bounds = if (animBounds != null) {
+            if (offset == Vec2.ZERO) animBounds else animBounds.translate(offset.x(), offset.y())
+        } else {
+            if (effectiveOffset == Vec2.ZERO) node.bounds else node.bounds.translate(effectiveOffset.x(), effectiveOffset.y())
+        }
         val radius = style.cornerRadius() ?: CornerRadius.ZERO
         val bg = node.animatedBackground?.current ?: (style.background() ?: Rgba.TRANSPARENT)
         val rawBorder = style.border() ?: Border.NONE
@@ -311,6 +322,7 @@ class Painter {
                     paintNode(
                         node = child,
                         offset = offset,
+                        ancestorAnimOffset = ownAnimOffset,
                         parentOpacity = effectiveOpacity,
                         primitives = primitives,
                         collectedPortals = collectedPortals,
@@ -326,8 +338,8 @@ class Painter {
 
                 val sb = elem.scrollbar()
                 if (elem.vertical() && sb.visible() && node.trackRect.width() > 0f && node.trackRect.height() > 0f) {
-                    val track = node.trackRect.translate(offset.x(), offset.y())
-                    val thumb = node.thumbRect.translate(offset.x(), offset.y())
+                    val track = node.trackRect.translate(effectiveOffset.x(), effectiveOffset.y())
+                    val thumb = node.thumbRect.translate(effectiveOffset.x(), effectiveOffset.y())
                     primitives.add(
                         RenderPrimitive.RoundedRect(
                             "${node.nodeId}:sb-track",
@@ -389,6 +401,7 @@ class Painter {
                     paintNode(
                         node = contentNode,
                         offset = targetPos.sub(contentNode.bounds.position()),
+                        ancestorAnimOffset = Vec2.ZERO,
                         parentOpacity = effectiveOpacity,
                         primitives = primitives,
                         collectedPortals = collectedPortals,
@@ -418,6 +431,7 @@ class Painter {
                     paintNode(
                         node = indexed.value,
                         offset = offset,
+                        ancestorAnimOffset = ownAnimOffset,
                         parentOpacity = effectiveOpacity,
                         primitives = primitives,
                         collectedPortals = collectedPortals,

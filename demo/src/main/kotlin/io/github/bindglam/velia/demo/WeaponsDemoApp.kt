@@ -2,6 +2,7 @@ package io.github.bindglam.velia.demo
 
 import io.github.bindglam.velia.animation.AnimationSpec
 import io.github.bindglam.velia.animation.Easing
+import io.github.bindglam.velia.animation.TransitionProperty
 import io.github.bindglam.velia.dsl.box
 import io.github.bindglam.velia.dsl.callout
 import io.github.bindglam.velia.dsl.column
@@ -124,7 +125,11 @@ object WeaponsDemoApp {
                                                 hovered { background(rowHover) }
                                                 selectedStyle { border(2f, accent) }
                                                 selected(isSel)
-                                                transitionAll(AnimationSpec.tween(3, Easing.EASE_OUT_QUAD))
+                                                transition(
+                                                    AnimationSpec.tween(3, Easing.EASE_OUT_QUAD),
+                                                    TransitionProperty.BACKGROUND,
+                                                    TransitionProperty.BORDER,
+                                                )
                                                 onClick {
                                                     selectedWeaponState.set(w)
                                                     hoveredPartState.set(null)
