@@ -1,0 +1,176 @@
+package io.github.bindglam.velia.resource
+
+import net.kyori.adventure.key.Key
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipFile
+import javax.imageio.ImageIO
+
+class ResourcePackGeneratorTest {
+
+    @Test
+    fun `generates valid MC 26_4 resource pack zip with shaders models fonts and sha1`(@TempDir tempDir: Path) {
+        val registry = VeliaResourceRegistry()
+
+        val ttfFile = tempDir.resolve("ui.ttf")
+        Files.write(ttfFile, byteArrayOf(0x00, 0x01, 0x00, 0x00))
+        registry.registerFont(FontAsset.of(Key.key("demo", "ui"), ttfFile, 12f, 8f))
+
+        val modelFile = tempDir.resolve("sword_blade.json")
+        Files.writeString(modelFile, """{"parent":"minecraft:item/handheld"}""")
+        registry.registerModel(ModelAsset.of(Key.key("demo", "sword_blade"), modelFile))
+
+        val texFile = tempDir.resolve("badge.png")
+        Files.write(texFile, byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+        registry.registerTexture(TextureAsset.of(Key.key("demo", "gui/badge"), texFile))
+
+        val outZip = tempDir.resolve("velia-pack.zip")
+        val generated = ResourcePackGenerator.generateZip(registry, outZip)
+
+        assertTrue(Files.isRegularFile(generated.zipPath))
+        assertEquals(40, generated.sha1Hex.length)
+        assertTrue(generated.sha1Hex.all { it in '0'..'9' || it in 'a'..'f' })
+
+        ZipFile(outZip.toFile()).use { zip ->
+            fun readText(entry: String): String {
+                val ze = zip.getEntry(entry)
+                assertNotNull(ze, "Missing zip entry: $entry")
+                return zip.getInputStream(ze).readAllBytes().toString(StandardCharsets.UTF_8)
+            }
+
+            fun readBytes(entry: String): ByteArray {
+                val ze = zip.getEntry(entry)
+                assertNotNull(ze, "Missing zip entry: $entry")
+                return zip.getInputStream(ze).readAllBytes()
+            }
+
+            val mcmeta = readText("pack.mcmeta")
+            assertTrue(mcmeta.contains("\"pack_format\": 104"))
+            assertTrue(mcmeta.contains("\"max_format\": [104, 0]"))
+
+            val postJson = readText("assets/velia/post_effect/backdrop_blur.json")
+            assertTrue(postJson.contains("\"use_depth_buffer\": true"))
+            assertTrue(postJson.contains("minecraft:core/screentriangle"))
+            assertTrue(postJson.contains("velia:post/velia_blur_vignette"))
+
+            val postFsh = readText("assets/velia/shaders/post/velia_blur_vignette.fsh")
+            assertTrue(postFsh.contains("#version 330"))
+            assertTrue(postFsh.contains("#extension GL_ARB_separate_shader_objects : require"))
+            assertTrue(postFsh.contains("#include <minecraft:globals.glsl>"))
+            assertTrue(postFsh.contains("uniform sampler2D InSampler;"))
+            assertTrue(postFsh.contains("uniform sampler2D DepthSampler;"))
+            assertTrue(postFsh.contains("velia_isForegroundUi"))
+            assertTrue(postFsh.contains("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"))
+            assertTrue(postFsh.contains("layout(location = 0)"))
+
+            val commonGlsl = readText("assets/minecraft/shaders/include/velia_common.glsl")
+            assertTrue(!commonGlsl.contains("#version"))
+
+            assertTrue(zip.getEntry("assets/minecraft/shaders/core/entity.vsh") == null, "entity.vsh override should not exist")
+            assertTrue(zip.getEntry("assets/minecraft/shaders/core/entity.fsh") == null, "entity.fsh override should not exist")
+
+            val itemVsh = readText("assets/minecraft/shaders/core/item.vsh")
+            val itemFsh = readText("assets/minecraft/shaders/core/item.fsh")
+            assertTrue(itemVsh.contains("#extension GL_ARB_separate_shader_objects : require"))
+            assertTrue(itemVsh.contains("#include <minecraft:dynamictransforms.glsl>"))
+            assertTrue(itemVsh.contains("#include <minecraft:projection.glsl>"))
+            assertTrue(itemVsh.contains("Position.y > 5000.0"))
+            assertTrue(itemVsh.contains("10000.0"))
+            assertTrue(itemVsh.contains("20000.0"))
+            assertTrue(itemVsh.contains("isVeliaOutline"))
+            assertTrue(itemVsh.contains("veliaLightCode.x += 16"))
+            assertTrue(itemVsh.contains("ProjMat[3][2] > 0.0"))
+            assertTrue(itemVsh.contains("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"))
+            assertTrue(itemVsh.contains("invAspect"))
+            assertTrue(itemVsh.contains("sphericalVertexDistance = 0.0"))
+            assertTrue(itemVsh.contains("gl_VertexIndex"))
+            assertTrue(!itemVsh.contains("gl_VertexID"))
+            assertTrue(itemVsh.contains("layout(location = 7) out vec2 veliaLocalUv;"))
+            assertTrue(itemVsh.contains("layout(location = 8) flat out vec4 veliaRawColor;"))
+            assertTrue(itemVsh.contains("layout(location = 9) flat out ivec2 veliaLightCode;"))
+            assertTrue(itemFsh.contains("veliaLightCode.x >= 16"))
+            assertTrue(itemFsh.contains("OIT_ALPHA_ONLY"))
+            assertTrue(itemFsh.contains("OIT_ACCUMULATE"))
+            assertTrue(itemFsh.contains("layout(location = 7) in vec2 veliaLocalUv;"))
+            assertTrue(itemFsh.contains("textureLod(Sampler0, texCoord0, 0.0)"))
+            assertTrue(!itemFsh.contains("texelFetch(Sampler0, ivec2(0, 0), 0)"))
+            assertTrue(itemFsh.contains("dFdx"))
+            assertTrue(itemFsh.contains("velia_sdRoundedBox"))
+
+            val textVsh = readText("assets/minecraft/shaders/core/text.vsh")
+            val textFsh = readText("assets/minecraft/shaders/core/text.fsh")
+            assertTrue(textVsh.contains("AFFECTED_BY_FOG_AND_LIGHT"))
+            assertTrue(textVsh.contains("Position.y > 5000.0"))
+            assertTrue(textVsh.contains("10000.0"))
+            assertTrue(textVsh.contains("ProjMat[3][2] > 0.0"))
+            assertTrue(textVsh.contains("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"))
+            assertTrue(textVsh.contains("invAspect"))
+            assertTrue(textVsh.contains("sphericalVertexDistance = 0.0"))
+            assertTrue(textVsh.contains("layout(location = 0)"))
+            assertTrue(textFsh.contains("#ifdef IS_GRAYSCALE"))
+            assertTrue(textFsh.contains("OIT_ALPHA_ONLY"))
+
+            assertTrue(zip.getEntry("assets/minecraft/shaders/core/rendertype_outline.vsh") == null, "rendertype_outline.vsh override should not exist")
+
+            for (glslPath in listOf(
+                "assets/velia/shaders/post/velia_blur_vignette.fsh",
+                "assets/minecraft/shaders/include/velia_common.glsl",
+                "assets/minecraft/shaders/core/item.vsh",
+                "assets/minecraft/shaders/core/item.fsh",
+                "assets/minecraft/shaders/core/text.vsh",
+                "assets/minecraft/shaders/core/text.fsh",
+            )) {
+                assertTrue(!readText(glslPath).contains("#moj_import"), "Unexpected #moj_import in $glslPath")
+            }
+
+            // Item model definitions and particle texture references
+            assertTrue(readText("assets/velia/items/ui/carrier.json").contains("velia:item/ui/carrier"))
+            assertTrue(readText("assets/velia/models/item/ui/carrier.json").contains("\"particle\""))
+            assertTrue(readText("assets/velia/items/ui/sdf_quad.json").contains("minecraft:custom_model_data"))
+            assertTrue(readText("assets/velia/models/item/ui/sdf_quad.json").contains("\"particle\""))
+            assertTrue(readText("assets/velia/items/ui/sdf_quad_bordered.json").contains("velia:item/ui/sdf_quad_bordered"))
+            assertTrue(readText("assets/velia/models/item/ui/sdf_quad_bordered.json").contains("velia:item/ui/sdf_border"))
+            assertTrue(readText("assets/velia/items/ui/sdf_glow.json").contains("velia:item/ui/sdf_glow"))
+            assertTrue(readText("assets/velia/models/item/ui/sdf_glow.json").contains("velia:item/ui/sdf_glow"))
+            assertTrue(readText("assets/velia/items/cursor/default.json").contains("velia:item/cursor/default"))
+
+            // Generated PNG magic headers (89 50 4E 47) and exact solid marker ARGB pixels
+            val sdfPng = readBytes("assets/velia/textures/item/ui/sdf_quad.png")
+            val borderPng = readBytes("assets/velia/textures/item/ui/sdf_border.png")
+            val glowPng = readBytes("assets/velia/textures/item/ui/sdf_glow.png")
+            val cursorPng = readBytes("assets/velia/textures/item/cursor/default.png")
+            assertEquals(0x89.toByte(), sdfPng[0])
+            assertEquals(0x50.toByte(), sdfPng[1])
+            assertEquals(0x89.toByte(), cursorPng[0])
+            assertEquals(0x50.toByte(), cursorPng[1])
+
+            val sdfImg = ImageIO.read(ByteArrayInputStream(sdfPng))
+            assertEquals(0xFEFFFFFD.toInt(), sdfImg.getRGB(0, 0))
+            assertEquals(0xFEFFFFFD.toInt(), sdfImg.getRGB(8, 8))
+
+            val borderImg = ImageIO.read(ByteArrayInputStream(borderPng))
+            assertEquals(0xFEFFFFFC.toInt(), borderImg.getRGB(0, 0))
+            assertEquals(0xFEFFFFFC.toInt(), borderImg.getRGB(8, 8))
+
+            val glowImg = ImageIO.read(ByteArrayInputStream(glowPng))
+            assertEquals(0xFEFFFFFB.toInt(), glowImg.getRGB(0, 0))
+            assertEquals(0xFEFFFFFB.toInt(), glowImg.getRGB(8, 8))
+
+            // Custom registered font, model, and texture
+            val fontJson = readText("assets/demo/font/ui.json")
+            assertTrue(fontJson.contains("\"type\": \"ttf\""))
+            assertTrue(fontJson.contains("demo:ui.ttf"))
+            assertNotNull(zip.getEntry("assets/demo/font/ui.ttf"))
+            assertNotNull(zip.getEntry("assets/demo/models/item/sword_blade.json"))
+            assertTrue(readText("assets/demo/items/sword_blade.json").contains("demo:item/sword_blade"))
+            assertNotNull(zip.getEntry("assets/demo/textures/gui/badge.png"))
+        }
+    }
+}

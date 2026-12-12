@@ -1,0 +1,594 @@
+package io.github.bindglam.velia.minecraft
+
+import io.github.bindglam.velia.engine.AwtTextMetricsProvider
+import io.github.bindglam.velia.engine.Painter
+import io.github.bindglam.velia.geometry.Rect
+import io.github.bindglam.velia.geometry.Rgba
+import io.github.bindglam.velia.layout.TextMetricsProvider
+import io.github.bindglam.velia.layout.Viewport
+import io.github.bindglam.velia.render.RenderBackend
+import io.github.bindglam.velia.render.RenderFrame
+import io.github.bindglam.velia.render.RenderPrimitive
+import io.github.bindglam.velia.resource.ResourceRegistry
+import io.github.bindglam.velia.runtime.UiSession
+import io.github.bindglam.velia.style.Border
+import io.github.bindglam.velia.style.CornerRadius
+import io.github.bindglam.velia.style.TextAlign
+import net.kyori.adventure.key.Key
+import net.kyori.adventure.text.Component
+import org.bukkit.Color
+import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
+import org.bukkit.entity.TextDisplay
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class MinecraftRenderBackend(
+    private val plugin: Plugin,
+    resourceRegistry: ResourceRegistry? = null,
+    private val cameraBridge: CameraBridge = CameraBridge(plugin.logger),
+    private val rotationTracker: PointerRotationTracker? = null,
+) : RenderBackend {
+
+    private val metrics = AwtTextMetricsProvider(resourceRegistry)
+    private val states = ConcurrentHashMap<UUID, VisualState>()
+
+    private data class ClippedPrimitive(
+        val primitive: RenderPrimitive,
+        val clip: Rect?,
+    )
+
+    private class VisualState(
+        val world: World,
+        val cameraAnchor: TextDisplay,
+        val seatAnchor: TextDisplay?,
+        val savedLocation: Location,
+        val anchorLocation: Location,
+        val savedSlot: Int,
+        val savedHeldItem: ItemStack?,
+        val carrierInstalled: Boolean,
+        var backdropActive: Boolean,
+    ) {
+        val entities = HashMap<String, Display>()
+        var previousEntries: Map<String, ClippedPrimitive> = emptyMap()
+        var previousCursor: RenderPrimitive.Cursor? = null
+        var lastBackdropRgb: Int = -1
+    }
+
+    override fun mount(session: UiSession) {
+        val player = session.player()
+        val app = session.app()
+        val savedLocation = player.location.clone()
+        val eye = player.eyeLocation
+        val world = eye.world
+
+        val anchorLocation = Location(world, eye.x, eye.y, eye.z, 0f, 0f)
+        val cameraAnchor = spawnInvisibleAnchor(world, eye)
+        player.showEntity(plugin, cameraAnchor)
+
+        val seatAnchorEntity = spawnInvisibleAnchor(world, savedLocation)
+        player.showEntity(plugin, seatAnchorEntity)
+
+        val resetPitch = abs(eye.pitch) > PointerRotationTracker.PITCH_RESET_THRESHOLD_DEG
+        if (resetPitch) {
+            player.setRotation(eye.yaw, 0f)
+        }
+
+        val seated = seatAnchorEntity.addPassenger(player)
+        val seatAnchor = if (seated) {
+            seatAnchorEntity
+        } else {
+            plugin.logger.warning("Failed to seat player ${player.name} onto UI anchor; mouse cursor polling may not work while camera-locked")
+            seatAnchorEntity.remove()
+            null
+        }
+
+        cameraBridge.sendCamera(player, cameraAnchor)
+        rotationTracker?.beginSession(
+            playerId = player.uniqueId,
+            sessionId = session.sessionId(),
+            initialYaw = eye.yaw,
+            initialPitch = if (resetPitch) 0f else eye.pitch,
+            pitchResetRequested = resetPitch,
+        )
+
+        val installCarrier = app.input().hideFirstPersonHand() || app.input().dragUsesItemUsePacket()
+        val savedSlot = player.inventory.heldItemSlot
+        val savedItem = if (installCarrier) player.inventory.getItem(savedSlot)?.clone() else null
+        if (installCarrier) {
+            player.inventory.setItem(savedSlot, CarrierItemFactory.createCarrierItem(0))
+        }
+
+        val backdropEnabled = app.backdrop().enabled()
+        if (backdropEnabled) {
+            player.postEffects().add(BACKDROP_POST_EFFECT)
+            player.postEffects().update()
+        }
+
+        states[session.sessionId()] = VisualState(
+            world = world,
+            cameraAnchor = cameraAnchor,
+            seatAnchor = seatAnchor,
+            savedLocation = savedLocation,
+            anchorLocation = anchorLocation,
+            savedSlot = savedSlot,
+            savedHeldItem = savedItem,
+            carrierInstalled = installCarrier,
+            backdropActive = backdropEnabled,
+        )
+    }
+
+    private fun spawnInvisibleAnchor(world: World, location: Location): TextDisplay {
+        return world.spawn(location, TextDisplay::class.java) { td ->
+            td.isVisibleByDefault = false
+            td.isPersistent = false
+            td.text(Component.empty())
+            td.backgroundColor = Color.fromARGB(0, 0, 0, 0)
+            td.teleportDuration = 0
+        }
+    }
+
+    override fun commit(session: UiSession, frame: RenderFrame) {
+        val state = states[session.sessionId()] ?: return
+        val player = session.player()
+
+        // Update backdrop parameters via carrier dyed_color if enabled
+        val backdrop = frame.primitives().firstOrNull { it is RenderPrimitive.Backdrop } as? RenderPrimitive.Backdrop
+        if (backdrop != null && state.carrierInstalled) {
+            val encoded = ShaderCodec.encodeBackdrop(
+                backdrop.blurRadius(),
+                backdrop.vignetteStrength(),
+                backdrop.progress(),
+            )
+            if (encoded != state.lastBackdropRgb) {
+                state.lastBackdropRgb = encoded
+                player.inventory.setItem(state.savedSlot, CarrierItemFactory.createCarrierItem(encoded))
+            }
+        }
+
+        // Collect clipped primitives
+        val clipStack = ArrayDeque<Rect>()
+        val currentEntries = LinkedHashMap<String, ClippedPrimitive>()
+        var currentCursor: RenderPrimitive.Cursor? = null
+
+        for (prim in frame.primitives()) {
+            when (prim) {
+                is RenderPrimitive.ClipPush -> clipStack.addLast(prim.bounds())
+                is RenderPrimitive.ClipPop -> if (clipStack.isNotEmpty()) clipStack.removeLast()
+                is RenderPrimitive.Cursor -> currentCursor = prim
+                is RenderPrimitive.Backdrop -> Unit
+                else -> {
+                    val id = primitiveId(prim) ?: continue
+                    val activeClip = clipStack.lastOrNull()
+                    if (activeClip != null && isFullyClippedOut(prim, activeClip)) {
+                        continue
+                    }
+                    currentEntries[id] = ClippedPrimitive(prim, activeClip)
+                }
+            }
+        }
+
+        // Remove despawned or clipped-out entities
+        for (oldId in state.previousEntries.keys) {
+            if (!currentEntries.containsKey(oldId)) {
+                state.entities.remove(oldId)?.remove()
+                state.entities.remove("$oldId$OUTLINE_SUFFIX")?.remove()
+            }
+        }
+
+        // Upsert added or changed entities
+        for ((id, curr) in currentEntries) {
+            val prev = state.previousEntries[id]
+            if (prev == null || prev != curr) {
+                upsertPrimitive(state, player, frame.viewport(), id, curr.primitive, curr.clip)
+            }
+        }
+        state.previousEntries = currentEntries
+
+        // Upsert cursor
+        if (currentCursor != null && currentCursor != state.previousCursor) {
+            upsertCursor(state, player, frame.viewport(), currentCursor)
+            state.previousCursor = currentCursor
+        } else if (currentCursor == null && state.previousCursor != null) {
+            state.entities.remove(CURSOR_ENTITY_ID)?.remove()
+            state.previousCursor = null
+        }
+    }
+
+    override fun unmount(session: UiSession) {
+        val state = states.remove(session.sessionId()) ?: return
+        val player = session.player()
+
+        for (entity in state.entities.values) {
+            entity.remove()
+        }
+        state.entities.clear()
+
+        val seat = state.seatAnchor
+        if (seat != null && seat.isValid) {
+            if (player.isValid && player.vehicle == seat) {
+                seat.removePassenger(player)
+            }
+            seat.remove()
+        }
+        if (state.cameraAnchor.isValid) {
+            state.cameraAnchor.remove()
+        }
+
+        if (player.isValid) {
+            player.setRotation(state.savedLocation.yaw, state.savedLocation.pitch)
+            cameraBridge.resetCamera(player)
+            if (state.backdropActive) {
+                player.postEffects().remove(BACKDROP_POST_EFFECT)
+                player.postEffects().update()
+            }
+            if (state.carrierInstalled) {
+                player.inventory.setItem(state.savedSlot, state.savedHeldItem)
+            }
+        }
+        rotationTracker?.remove(player.uniqueId)
+    }
+
+    override fun textMetrics(): TextMetricsProvider = metrics
+
+    private fun upsertPrimitive(
+        state: VisualState,
+        player: Player,
+        viewport: Viewport,
+        id: String,
+        prim: RenderPrimitive,
+        clip: Rect?,
+    ) {
+        val clipMinYNorm = if (clip != null) (clip.y() / viewport.logicalHeight()).coerceIn(0f, 1f) else 0f
+        val clipMaxYNorm = if (clip != null) (clip.bottom() / viewport.logicalHeight()).coerceIn(0f, 1f) else 1f
+        val clipEnabled = clip != null
+
+        when (prim) {
+            is RenderPrimitive.RoundedRect -> {
+                val visibleBounds = clip?.let { prim.bounds().intersect(it) } ?: prim.bounds()
+                if (visibleBounds.size().isEmpty()) {
+                    state.entities.remove(id)?.remove()
+                    return
+                }
+
+                val hasFill = prim.fillColor().a() * prim.opacity() > 0.001f
+                val hasBorder = prim.border().width() > 0f && prim.border().color().a() * prim.opacity() > 0.001f
+                val hasShadowGlow = prim.shadow().color().a() * prim.opacity() > 0.001f && prim.shadow().blurRadius() > 0f
+                val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
+
+                if (!hasFill && !hasBorder) {
+                    if (hasShadowGlow) {
+                        val center = visibleBounds.center()
+                        val trans = ViewportProjection.toOrthoTranslation(viewport, center.x(), center.y(), orthoZ)
+                        val isoSize = ViewportProjection.toOrthoSize(viewport, visibleBounds.width(), visibleBounds.height())
+                        val entity = ensureItemDisplay(state, player, id)
+                        entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+                        entity.brightness = Display.Brightness(encodeAlpha4(prim.shadow().color().a() * prim.opacity()), 15)
+                        entity.setItemStack(CarrierItemFactory.createSdfGlowItem(prim.shadow().color()))
+                        entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.2f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
+                    } else {
+                        state.entities.remove(id)?.remove()
+                    }
+                    return
+                }
+
+                val center = visibleBounds.center()
+                val trans = ViewportProjection.toOrthoTranslation(viewport, center.x(), center.y(), orthoZ)
+                val isoSize = ViewportProjection.toOrthoSize(viewport, visibleBounds.width(), visibleBounds.height())
+                val rotZ = Math.toRadians(-prim.transform().rotationDegrees().toDouble()).toFloat()
+                val sx = isoSize.x * prim.transform().scale().x()
+                val sy = isoSize.y * prim.transform().scale().y()
+                val avgRadius = max(
+                    max(prim.radius().topLeft(), prim.radius().topRight()),
+                    max(prim.radius().bottomLeft(), prim.radius().bottomRight()),
+                )
+
+                val entity = ensureItemDisplay(state, player, id)
+                entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+                entity.brightness = Display.Brightness(
+                    encodeAlpha4(prim.fillColor().a() * prim.opacity()),
+                    encodeRadius4(avgRadius, visibleBounds.width(), visibleBounds.height(), isDot = false),
+                )
+                entity.setItemStack(
+                    CarrierItemFactory.createSdfQuadItem(
+                        fill = prim.fillColor(),
+                        border = prim.border(),
+                        radius = prim.radius(),
+                        opacity = prim.opacity(),
+                        clipMinYNorm = clipMinYNorm,
+                        clipMaxYNorm = clipMaxYNorm,
+                        clipEnabled = clipEnabled,
+                        isDot = false,
+                    ),
+                )
+                entity.transformation = Transformation(trans, Quaternionf().rotateZ(rotZ), Vector3f(sx, sy, 0.2f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
+            }
+
+            is RenderPrimitive.Dot -> {
+                val diameter = prim.radius() * 2f
+                val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
+                val trans = ViewportProjection.toOrthoTranslation(viewport, prim.center().x(), prim.center().y(), orthoZ)
+                val isoSize = ViewportProjection.toOrthoSize(viewport, diameter, diameter)
+
+                val entity = ensureItemDisplay(state, player, id)
+                entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+                entity.brightness = Display.Brightness(encodeAlpha4(prim.color().a()), 15)
+                entity.setItemStack(
+                    CarrierItemFactory.createSdfQuadItem(
+                        fill = prim.color(),
+                        border = Border.NONE,
+                        radius = CornerRadius.all(prim.radius()),
+                        opacity = 1f,
+                        clipMinYNorm = clipMinYNorm,
+                        clipMaxYNorm = clipMaxYNorm,
+                        clipEnabled = clipEnabled,
+                        isDot = true,
+                    ),
+                )
+                entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.2f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
+            }
+
+            is RenderPrimitive.Line -> {
+                val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
+                val geom = ViewportProjection.orthoLineGeometry(viewport, prim.from(), prim.to(), prim.thickness(), orthoZ)
+
+                val entity = ensureItemDisplay(state, player, id)
+                entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+                entity.brightness = Display.Brightness(encodeAlpha4(prim.color().a()), 0)
+                entity.setItemStack(
+                    CarrierItemFactory.createSdfQuadItem(
+                        fill = prim.color(),
+                        border = Border.NONE,
+                        radius = CornerRadius.ZERO,
+                        opacity = 1f,
+                        clipMinYNorm = clipMinYNorm,
+                        clipMaxYNorm = clipMaxYNorm,
+                        clipEnabled = clipEnabled,
+                        isDot = false,
+                    ),
+                )
+                entity.transformation = Transformation(
+                    geom.translation,
+                    Quaternionf().rotateZ(geom.angleRad),
+                    Vector3f(max(0.001f, geom.lengthIso), max(0.001f, geom.thicknessIso), 0.2f),
+                    Quaternionf(ITEM_ORTHO_RIGHT_ROT),
+                )
+            }
+
+            is RenderPrimitive.Text -> {
+                val b = prim.bounds()
+                val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
+                val trans = ViewportProjection.toOrthoTranslation(viewport, b.center().x(), b.bottom(), orthoZ)
+                val targetCharIsoH = prim.fontSize() / (viewport.logicalHeight() * 0.5f)
+                val textScale = max(0.01f, targetCharIsoH / 0.225f)
+                val isoW = b.width() / (viewport.logicalHeight() * 0.5f)
+                val lineWidthPx = max(140, (isoW / textScale * 40f * 1.45f).toInt())
+                val alphaByte = (prim.opacity().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+
+                val entity = ensureTextDisplay(state, player, id)
+                entity.text(prim.content())
+                entity.lineWidth = lineWidthPx
+                entity.backgroundColor = Color.fromARGB(0, 0, 0, 0)
+                entity.isShadowed = false
+                entity.isSeeThrough = false
+                entity.textOpacity = if (alphaByte < 4) 0 else alphaByte.toByte()
+                entity.alignment = when (prim.align()) {
+                    TextAlign.LEFT -> TextDisplay.TextAlignment.LEFT
+                    TextAlign.CENTER -> TextDisplay.TextAlignment.CENTER
+                    TextAlign.RIGHT -> TextDisplay.TextAlignment.RIGHT
+                }
+                entity.transformation = Transformation(trans, Quaternionf(), Vector3f(textScale, textScale, 1f), Quaternionf())
+            }
+
+            is RenderPrimitive.Item -> {
+                val center = prim.bounds().center()
+                val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
+                val trans = ViewportProjection.toOrthoTranslation(viewport, center.x(), center.y(), orthoZ)
+                val isoSize = ViewportProjection.toOrthoSize(viewport, prim.bounds().width(), prim.bounds().height())
+                val size = min(isoSize.x, isoSize.y)
+
+                val entity = ensureItemDisplay(state, player, id)
+                entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+                entity.setItemStack(prim.item())
+                entity.transformation = Transformation(trans, Quaternionf(), Vector3f(size, size, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
+            }
+
+            is RenderPrimitive.Texture -> {
+                val center = prim.bounds().center()
+                val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
+                val trans = ViewportProjection.toOrthoTranslation(viewport, center.x(), center.y(), orthoZ)
+                val isoSize = ViewportProjection.toOrthoSize(viewport, prim.bounds().width(), prim.bounds().height())
+
+                val entity = ensureItemDisplay(state, player, id)
+                entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+                entity.setItemStack(CarrierItemFactory.createModelItem(null, prim.texture()))
+                entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
+            }
+
+            is RenderPrimitive.Model3DPart -> {
+                val vb = prim.viewportBounds()
+                val isoSize = ViewportProjection.toOrthoSize(viewport, vb.width(), vb.height())
+                val baseScale = min(isoSize.x, isoSize.y) * 0.55f
+                val offsetScale = min(isoSize.x, isoSize.y) * 0.345f
+
+                val t = prim.transform().translation()
+                val s = prim.transform().scale()
+                val rot = prim.transform().rotationDegrees()
+                val baseTrans = ViewportProjection.toOrthoTranslation(viewport, vb.center().x(), vb.center().y(), ViewportProjection.ORTHO_Z_MODEL3D)
+                val partTrans = Vector3f(
+                    baseTrans.x + t.x() * offsetScale,
+                    baseTrans.y + t.y() * offsetScale,
+                    baseTrans.z + t.z() * offsetScale,
+                )
+                val partQuat = Quaternionf()
+                    .rotateY(Math.toRadians(rot.y().toDouble()).toFloat())
+                    .rotateX(Math.toRadians(rot.x().toDouble()).toFloat())
+                    .rotateZ(Math.toRadians(rot.z().toDouble()).toFloat())
+
+                val entity = ensureItemDisplay(state, player, id)
+                entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+                entity.setItemStack(CarrierItemFactory.createModelItem(prim.item(), prim.modelKey()))
+                entity.transformation = Transformation(
+                    partTrans,
+                    partQuat,
+                    Vector3f(baseScale * s.x(), baseScale * s.y(), baseScale * s.z()),
+                    Quaternionf(),
+                )
+                entity.isGlowing = false
+
+                val outlineId = "$id$OUTLINE_SUFFIX"
+                if (prim.outline().enabled()) {
+                    val outlineEntity = ensureItemDisplay(state, player, outlineId)
+                    val c = prim.outline().color()
+                    val encoded = ShaderCodec.encodeOutlineRgb332(c.r(), c.g(), c.b())
+                    val expand = 1.07f + (prim.outline().thickness().coerceIn(0.5f, 8f) - 2f) * 0.015f
+                    val outlineBaseTrans = ViewportProjection.toOrthoTranslation(
+                        viewport,
+                        vb.center().x(),
+                        vb.center().y(),
+                        ViewportProjection.ORTHO_Z_MODEL3D_OUTLINE,
+                    )
+                    val outlineTrans = Vector3f(
+                        outlineBaseTrans.x + t.x() * offsetScale,
+                        outlineBaseTrans.y - ViewportProjection.ORTHO_SENTINEL_Y + ViewportProjection.ORTHO_OUTLINE_SENTINEL_Y + t.y() * offsetScale,
+                        outlineBaseTrans.z + t.z() * offsetScale,
+                    )
+                    outlineEntity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+                    outlineEntity.brightness = Display.Brightness(encoded.blockLight, encoded.skyLight)
+                    outlineEntity.setItemStack(CarrierItemFactory.createModelItem(prim.item(), prim.modelKey()))
+                    outlineEntity.transformation = Transformation(
+                        outlineTrans,
+                        partQuat,
+                        Vector3f(baseScale * s.x() * expand, baseScale * s.y() * expand, baseScale * s.z() * expand),
+                        Quaternionf(),
+                    )
+                } else {
+                    state.entities.remove(outlineId)?.remove()
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun upsertCursor(
+        state: VisualState,
+        player: Player,
+        viewport: Viewport,
+        cursor: RenderPrimitive.Cursor,
+    ) {
+        val cx = cursor.position().x() + cursor.size() * 0.5f - cursor.hotspot().x()
+        val cy = cursor.position().y() + cursor.size() * 0.5f - cursor.hotspot().y()
+        val trans = ViewportProjection.toOrthoTranslation(viewport, cx, cy, ViewportProjection.ORTHO_Z_CURSOR)
+        val isoSize = ViewportProjection.toOrthoSize(viewport, cursor.size(), cursor.size())
+
+        val entity = ensureItemDisplay(state, player, CURSOR_ENTITY_ID)
+        entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
+        entity.setItemStack(CarrierItemFactory.createCursorItem(cursor.modelKey()))
+        entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
+    }
+
+    private fun ensureItemDisplay(state: VisualState, player: Player, id: String): ItemDisplay {
+        val existing = state.entities[id] as? ItemDisplay
+        if (existing != null && existing.isValid) {
+            existing.interpolationDuration = 1
+            existing.interpolationDelay = 0
+            return existing
+        }
+        state.entities.remove(id)?.remove()
+        val spawned = state.world.spawn(state.anchorLocation, ItemDisplay::class.java) { d ->
+            configureDisplay(d)
+        }
+        player.showEntity(plugin, spawned)
+        state.entities[id] = spawned
+        return spawned
+    }
+
+    private fun ensureTextDisplay(state: VisualState, player: Player, id: String): TextDisplay {
+        val existing = state.entities[id] as? TextDisplay
+        if (existing != null && existing.isValid) {
+            existing.interpolationDuration = 1
+            existing.interpolationDelay = 0
+            return existing
+        }
+        state.entities.remove(id)?.remove()
+        val spawned = state.world.spawn(state.anchorLocation, TextDisplay::class.java) { d ->
+            configureDisplay(d)
+        }
+        player.showEntity(plugin, spawned)
+        state.entities[id] = spawned
+        return spawned
+    }
+
+    private fun configureDisplay(display: Display) {
+        display.isVisibleByDefault = false
+        display.isPersistent = false
+        display.billboard = Display.Billboard.FIXED
+        display.brightness = Display.Brightness(15, 15)
+        display.interpolationDuration = 0
+        display.interpolationDelay = 0
+        display.teleportDuration = 0
+        display.displayWidth = 0f
+        display.displayHeight = 0f
+        display.viewRange = 10f
+    }
+
+    private fun encodeAlpha4(alpha: Float): Int {
+        val clamped = alpha.coerceIn(0f, 1f)
+        if (clamped <= 0.001f) return 0
+        return (clamped * 15f).roundToInt().coerceIn(1, 15)
+    }
+
+    private fun encodeRadius4(radiusPx: Float, widthPx: Float, heightPx: Float, isDot: Boolean): Int {
+        if (isDot) return 15
+        val minHalf = min(widthPx, heightPx) * 0.5f
+        if (minHalf > 0f && radiusPx >= minHalf * 0.95f) return 15
+        return (radiusPx / 2f).roundToInt().coerceIn(0, 14)
+    }
+
+    private fun isFullyClippedOut(prim: RenderPrimitive, clip: Rect): Boolean {
+        return when (prim) {
+            is RenderPrimitive.RoundedRect -> prim.bounds().intersect(clip).size().isEmpty()
+            is RenderPrimitive.Texture -> prim.bounds().intersect(clip).size().isEmpty()
+            is RenderPrimitive.Text -> {
+                val b = prim.bounds()
+                b.y() < clip.y() - 2f || b.bottom() > clip.bottom() + 2f || b.intersect(clip).size().isEmpty()
+            }
+            is RenderPrimitive.Item -> {
+                val b = prim.bounds()
+                b.y() < clip.y() - 2f || b.bottom() > clip.bottom() + 2f || b.intersect(clip).size().isEmpty()
+            }
+            else -> false
+        }
+    }
+
+    private fun primitiveId(prim: RenderPrimitive): String? = when (prim) {
+        is RenderPrimitive.RoundedRect -> prim.nodeId()
+        is RenderPrimitive.Text -> prim.nodeId()
+        is RenderPrimitive.Item -> prim.nodeId()
+        is RenderPrimitive.Texture -> prim.nodeId()
+        is RenderPrimitive.Model3DPart -> "${prim.nodeId()}#${prim.partId()}"
+        is RenderPrimitive.Line -> prim.nodeId()
+        is RenderPrimitive.Dot -> prim.nodeId()
+        else -> null
+    }
+
+    companion object {
+        val BACKDROP_POST_EFFECT: Key = Key.key("velia", "backdrop_blur")
+        private const val CURSOR_ENTITY_ID = "__cursor__"
+        private const val OUTLINE_SUFFIX = ":outline"
+        private val ITEM_ORTHO_RIGHT_ROT: Quaternionf = Quaternionf().rotateY(Math.PI.toFloat())
+    }
+}

@@ -1,0 +1,21 @@
+[versions]
+kotlin = "2.5.0"
+
+resourceFactory = "1.5.0"
+runTask = "3.1.0"
+shadow = "9.6.1"
+
+minotaur = "2.9.0"
+junit = "5.11.4"
+
+[libraries]
+kotlin-jvm = { group = "org.jetbrains.kotlin.jvm", name = "org.jetbrains.kotlin.jvm.gradle.plugin", version.ref = "kotlin" }
+junit-jupiter = { group = "org.junit.jupiter", name = "junit-jupiter", version.ref = "junit" }
+junit-platform-launcher = { group = "org.junit.platform", name = "junit-platform-launcher" }
+
+[plugins]
+resourceFactory-paper = { id = "xyz.jpenilla.resource-factory-paper-convention", version.ref = "resourceFactory" }
+runTask-paper = { id = "xyz.jpenilla.run-paper", version.ref = "runTask" }
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+
+minotaur = { id = "com.modrinth.minotaur", version.ref = "minotaur" }
