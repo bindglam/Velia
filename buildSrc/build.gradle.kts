@@ -9,4 +9,5 @@ repositories {
 
 dependencies {
     implementation(libs.kotlin.jvm)
+    implementation(files(libs.javaClass.superclass.protectionDomain.codeSource.location))
 }

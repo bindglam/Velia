@@ -12,11 +12,21 @@ repositories {
 }
 
 dependencies {
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 tasks {
     compileJava {
         options.encoding = Charsets.UTF_8.name()
+    }
+
+    processResources {
+        exclude("**/.DS_Store")
+    }
+
+    test {
+        useJUnitPlatform()
     }
 }
 

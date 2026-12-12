@@ -4,3 +4,5 @@ include(
     "api",
     "core"
 )
+
+include("demo")

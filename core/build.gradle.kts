@@ -1,22 +1,15 @@
+import xyz.jpenilla.resourcefactory.paper.PaperPluginYaml
+
 plugins {
     id("paper-conventions")
+    id("java-test-fixtures")
     alias(libs.plugins.resourceFactory.paper)
 }
 
 dependencies {
     implementation(project(":api"))
-    testImplementation("io.papermc.paper:paper-api:${property("minecraft_version")}.build.+")
-    testImplementation(libs.junit.jupiter)
-    testRuntimeOnly(libs.junit.platform.launcher)
-}
-
-tasks {
-    processResources {
-        exclude("**/.DS_Store")
-    }
-    test {
-        useJUnitPlatform()
-    }
+    testFixturesApi(project(":api"))
+    testFixturesCompileOnly("io.papermc.paper:paper-api:${property("minecraft_version")}.build.+")
 }
 
 paperPluginYaml {
