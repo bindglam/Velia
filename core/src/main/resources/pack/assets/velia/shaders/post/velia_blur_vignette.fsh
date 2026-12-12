@@ -17,10 +17,10 @@ layout(location = 0) out vec4 fragColor;
 
 bool velia_isForegroundUi(float depth) {
     #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
-    // MC 26.4 RenderPearl Reversed-Z: ortho UI is in [0.16, 0.94], world/sky is <= 0.10
-    return depth > 0.10;
+    // MC 26.4 RenderPearl Reversed-Z: ortho UI is in [0.980, 0.9995], world/sky is <= 0.978
+    return depth > 0.978;
     #else
-    return depth < 0.972;
+    return depth < 0.022;
     #endif
 }
 

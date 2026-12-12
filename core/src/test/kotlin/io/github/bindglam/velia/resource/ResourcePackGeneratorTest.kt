@@ -75,6 +75,7 @@ class ResourcePackGeneratorTest {
             assertTrue(postFsh.contains("uniform sampler2D InSampler;"))
             assertTrue(postFsh.contains("uniform sampler2D DepthSampler;"))
             assertTrue(postFsh.contains("velia_isForegroundUi"))
+            assertTrue(postFsh.contains("depth > 0.978"))
             assertTrue(postFsh.contains("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"))
             assertTrue(postFsh.contains("layout(location = 0)"))
 
@@ -95,6 +96,7 @@ class ResourcePackGeneratorTest {
             assertTrue(itemVsh.contains("isVeliaOutline"))
             assertTrue(itemVsh.contains("veliaLightCode.x += 16"))
             assertTrue(itemVsh.contains("ProjMat[3][2] > 0.0"))
+            assertTrue(itemVsh.contains("0.980 + uiPos.z * 0.0048"))
             assertTrue(itemVsh.contains("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"))
             assertTrue(itemVsh.contains("invAspect"))
             assertTrue(itemVsh.contains("sphericalVertexDistance = 0.0"))
@@ -118,6 +120,7 @@ class ResourcePackGeneratorTest {
             assertTrue(textVsh.contains("Position.y > 5000.0"))
             assertTrue(textVsh.contains("10000.0"))
             assertTrue(textVsh.contains("ProjMat[3][2] > 0.0"))
+            assertTrue(textVsh.contains("0.980 + uiPos.z * 0.0048"))
             assertTrue(textVsh.contains("RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"))
             assertTrue(textVsh.contains("invAspect"))
             assertTrue(textVsh.contains("sphericalVertexDistance = 0.0"))

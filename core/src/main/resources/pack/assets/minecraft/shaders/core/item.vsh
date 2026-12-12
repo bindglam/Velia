@@ -58,10 +58,10 @@ void main() {
         float ndcZ;
         if (ProjMat[3][2] > 0.0) {
             // Reversed-Z (MC 26.4 RenderPearl: near = 1.0, far = 0.0)
-            ndcZ = clamp(0.12 + uiPos.z * 0.21, 0.10, 0.98);
+            ndcZ = clamp(0.980 + uiPos.z * 0.0048, 0.979, 0.9995);
         } else {
             // Standard-Z fallback
-            float depth01 = clamp(0.88 - uiPos.z * 0.21, 0.02, 0.90);
+            float depth01 = clamp(0.020 - uiPos.z * 0.0048, 0.0005, 0.021);
             #ifdef RENDERPEARL_DEPTH_IS_ZERO_TO_ONE
             ndcZ = depth01;
             #else
