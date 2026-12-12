@@ -1,0 +1,79 @@
+{
+  "targets": {
+    "swap": {}
+  },
+  "passes": [
+    {
+      "vertex_shader": "minecraft:core/screentriangle",
+      "fragment_shader": "velia:post/velia_blur_vignette",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "minecraft:main",
+          "bilinear": true
+        },
+        {
+          "sampler_name": "Depth",
+          "target": "minecraft:main",
+          "use_depth_buffer": true
+        }
+      ],
+      "output": "swap",
+      "uniforms": {
+        "VeliaBackdropConfig": [
+          {
+            "name": "BlurDir",
+            "type": "vec2",
+            "value": [ 1.0, 0.0 ]
+          },
+          {
+            "name": "Radius",
+            "type": "float",
+            "value": 6.0
+          },
+          {
+            "name": "Vignette",
+            "type": "float",
+            "value": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "vertex_shader": "minecraft:core/screentriangle",
+      "fragment_shader": "velia:post/velia_blur_vignette",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "swap",
+          "bilinear": true
+        },
+        {
+          "sampler_name": "Depth",
+          "target": "minecraft:main",
+          "use_depth_buffer": true
+        }
+      ],
+      "output": "minecraft:main",
+      "uniforms": {
+        "VeliaBackdropConfig": [
+          {
+            "name": "BlurDir",
+            "type": "vec2",
+            "value": [ 0.0, 1.0 ]
+          },
+          {
+            "name": "Radius",
+            "type": "float",
+            "value": 6.0
+          },
+          {
+            "name": "Vignette",
+            "type": "float",
+            "value": 0.6
+          }
+        ]
+      }
+    }
+  ]
+}

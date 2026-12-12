@@ -11,6 +11,9 @@ dependencies {
 }
 
 tasks {
+    processResources {
+        exclude("**/.DS_Store")
+    }
     test {
         useJUnitPlatform()
     }

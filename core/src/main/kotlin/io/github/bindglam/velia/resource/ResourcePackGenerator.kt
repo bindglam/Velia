@@ -1,14 +1,19 @@
 package io.github.bindglam.velia.resource
 
+import java.net.JarURLConnection
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.TreeMap
+import java.util.jar.JarFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 object ResourcePackGenerator {
+
+    private const val PACK_RESOURCE_DIR = "pack"
+    private const val PACK_RESOURCE_PREFIX = "$PACK_RESOURCE_DIR/"
 
     data class GeneratedPack(
         val zipPath: Path,
@@ -19,39 +24,8 @@ object ResourcePackGenerator {
     fun generateZip(registry: ResourceRegistry, outputZip: Path): GeneratedPack {
         val entries = TreeMap<String, ByteArray>()
 
-        // 1. pack.mcmeta
-        putText(entries, "pack.mcmeta", ShaderSources.PACK_MCMETA)
-
-        // 2. Post-effect blur + vignette (MC 26.4)
-        putText(entries, "assets/velia/post_effect/backdrop_blur.json", ShaderSources.POST_EFFECT_BACKDROP_BLUR_JSON)
-        putText(entries, "assets/velia/shaders/post/velia_blur_vignette.fsh", ShaderSources.POST_VELIA_BLUR_VIGNETTE_FSH)
-
-        // 3. Core shaders & GLSL include (MC 26.4 std140 UBOs + item ortho/SDF/outline + consolidated text shader)
-        putText(entries, "assets/minecraft/shaders/include/velia_common.glsl", ShaderSources.VELIA_COMMON_GLSL)
-        putText(entries, "assets/minecraft/shaders/core/item.vsh", ShaderSources.ITEM_VSH)
-        putText(entries, "assets/minecraft/shaders/core/item.fsh", ShaderSources.ITEM_FSH)
-        putText(entries, "assets/minecraft/shaders/core/text.vsh", ShaderSources.TEXT_VSH)
-        putText(entries, "assets/minecraft/shaders/core/text.fsh", ShaderSources.TEXT_FSH)
-
-        // 4. Built-in Velia item definitions, models, and generated PNG textures
-        putText(entries, "assets/velia/items/ui/carrier.json", ShaderSources.ITEM_DEF_CARRIER_JSON)
-        putText(entries, "assets/velia/models/item/ui/carrier.json", ShaderSources.MODEL_CARRIER_JSON)
-
-        putText(entries, "assets/velia/items/ui/sdf_quad.json", ShaderSources.ITEM_DEF_SDF_QUAD_JSON)
-        putText(entries, "assets/velia/models/item/ui/sdf_quad.json", ShaderSources.MODEL_SDF_QUAD_JSON)
-        entries["assets/velia/textures/item/ui/sdf_quad.png"] = PngGenerator.generateSdfQuadTexture()
-
-        putText(entries, "assets/velia/items/ui/sdf_quad_bordered.json", ShaderSources.ITEM_DEF_SDF_QUAD_BORDERED_JSON)
-        putText(entries, "assets/velia/models/item/ui/sdf_quad_bordered.json", ShaderSources.MODEL_SDF_QUAD_BORDERED_JSON)
-        entries["assets/velia/textures/item/ui/sdf_border.png"] = PngGenerator.generateSdfBorderTexture()
-
-        putText(entries, "assets/velia/items/ui/sdf_glow.json", ShaderSources.ITEM_DEF_SDF_GLOW_JSON)
-        putText(entries, "assets/velia/models/item/ui/sdf_glow.json", ShaderSources.MODEL_SDF_GLOW_JSON)
-        entries["assets/velia/textures/item/ui/sdf_glow.png"] = PngGenerator.generateSdfGlowTexture()
-
-        putText(entries, "assets/velia/items/cursor/default.json", ShaderSources.ITEM_DEF_CURSOR_JSON)
-        putText(entries, "assets/velia/models/item/cursor/default.json", ShaderSources.MODEL_CURSOR_JSON)
-        entries["assets/velia/textures/item/cursor/default.png"] = PngGenerator.generateCursorTexture()
+        // 1-4a. Bundled pack.mcmeta, post-effects, core shaders, item definitions & models
+        entries.putAll(loadBundledResources())
 
         // 5. User-registered TTF fonts
         for (font in registry.fonts()) {
@@ -117,6 +91,73 @@ object ResourcePackGenerator {
         val sha1Bytes = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(outputZip))
         val sha1Hex = sha1Bytes.joinToString("") { "%02x".format(it) }
         return GeneratedPack(outputZip, sha1Hex, entries.size)
+    }
+
+    internal fun loadBundledResources(
+        classLoader: ClassLoader = ResourcePackGenerator::class.java.classLoader,
+    ): Map<String, ByteArray> {
+        val urls = classLoader.getResources(PACK_RESOURCE_DIR)
+        if (!urls.hasMoreElements()) {
+            error("Bundled resource pack directory '$PACK_RESOURCE_DIR' not found on classpath")
+        }
+
+        val result = TreeMap<String, ByteArray>()
+        for (url in urls.asSequence()) {
+            when (url.protocol) {
+                "file" -> loadFromDirectory(Path.of(url.toURI()), result)
+                "jar" -> {
+                    val connection = url.openConnection() as JarURLConnection
+                    val jarPath = Path.of(connection.jarFileURL.toURI())
+                    result.putAll(loadFromJar(jarPath, PACK_RESOURCE_PREFIX))
+                }
+                else -> error("Unsupported resource protocol '${url.protocol}' for bundled resource pack: $url")
+            }
+        }
+
+        if (result.isEmpty()) {
+            error("No bundled resource pack entries found under '$PACK_RESOURCE_DIR'")
+        }
+        return result
+    }
+
+    internal fun loadFromJar(
+        jarPath: Path,
+        prefix: String = PACK_RESOURCE_PREFIX,
+    ): Map<String, ByteArray> {
+        val result = TreeMap<String, ByteArray>()
+        JarFile(jarPath.toFile()).use { jar ->
+            val jarEntries = jar.entries()
+            while (jarEntries.hasMoreElements()) {
+                val entry = jarEntries.nextElement()
+                if (entry.isDirectory) continue
+                val name = entry.name
+                if (!name.startsWith(prefix)) continue
+                val relativePath = name.removePrefix(prefix)
+                if (relativePath.isNotEmpty() && !isHiddenOrMetadataPath(relativePath)) {
+                    jar.getInputStream(entry).use { input ->
+                        result[relativePath] = input.readBytes()
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun loadFromDirectory(root: Path, out: MutableMap<String, ByteArray>) {
+        Files.walk(root).use { stream ->
+            stream
+                .filter { Files.isRegularFile(it) }
+                .forEach { file ->
+                    val relativePath = root.relativize(file).toString().replace('\\', '/')
+                    if (relativePath.isNotEmpty() && !isHiddenOrMetadataPath(relativePath)) {
+                        out[relativePath] = Files.readAllBytes(file)
+                    }
+                }
+        }
+    }
+
+    private fun isHiddenOrMetadataPath(relativePath: String): Boolean {
+        return relativePath.split('/').any { it.startsWith(".") }
     }
 
     private fun putText(entries: MutableMap<String, ByteArray>, path: String, content: String) {

@@ -1,0 +1,25 @@
+{
+  "textures": {
+    "quad": "velia:item/ui/sdf_quad",
+    "border": "velia:item/ui/sdf_border",
+    "particle": "velia:item/ui/sdf_quad"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 8],
+      "to": [16, 16, 8],
+      "shade": false,
+      "faces": {
+        "south": { "uv": [0, 0, 16, 16], "texture": "#quad", "tintindex": 0 }
+      }
+    },
+    {
+      "from": [0, 0, 8.05],
+      "to": [16, 16, 8.05],
+      "shade": false,
+      "faces": {
+        "south": { "uv": [0, 0, 16, 16], "texture": "#border", "tintindex": 1 }
+      }
+    }
+  ]
+}

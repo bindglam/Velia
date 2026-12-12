@@ -2,6 +2,7 @@ package io.github.bindglam.velia.resource
 
 import net.kyori.adventure.key.Key
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -10,6 +11,8 @@ import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 import java.util.zip.ZipFile
 import javax.imageio.ImageIO
 
@@ -52,8 +55,14 @@ class ResourcePackGeneratorTest {
             }
 
             val mcmeta = readText("pack.mcmeta")
+            assertTrue(mcmeta.trim().startsWith("{"))
+            assertTrue(mcmeta.trim().endsWith("}"))
             assertTrue(mcmeta.contains("\"pack_format\": 104"))
             assertTrue(mcmeta.contains("\"max_format\": [104, 0]"))
+
+            val entryNames = zip.entries().asSequence().map { it.name }.toList()
+            assertFalse(entryNames.any { it.startsWith("pack/") }, "ZIP entries must not have pack/ prefix")
+            assertFalse(entryNames.any { it.endsWith(".DS_Store") }, "ZIP entries must not include .DS_Store")
 
             val postJson = readText("assets/velia/post_effect/backdrop_blur.json")
             assertTrue(postJson.contains("\"use_depth_buffer\": true"))
@@ -172,5 +181,30 @@ class ResourcePackGeneratorTest {
             assertTrue(readText("assets/demo/items/sword_blade.json").contains("demo:item/sword_blade"))
             assertNotNull(zip.getEntry("assets/demo/textures/gui/badge.png"))
         }
+    }
+
+    @Test
+    fun `loads bundled pack entries from jar while stripping prefix and ignoring metadata`(@TempDir tempDir: Path) {
+        val jarPath = tempDir.resolve("velia-test.jar")
+        JarOutputStream(Files.newOutputStream(jarPath)).use { jos ->
+            fun putEntry(name: String, content: String) {
+                jos.putNextEntry(JarEntry(name))
+                jos.write(content.toByteArray(StandardCharsets.UTF_8))
+                jos.closeEntry()
+            }
+            putEntry("pack/pack.mcmeta", "{\"pack\":{}}")
+            putEntry("pack/.DS_Store", "junk")
+            putEntry("pack/assets/.DS_Store", "junk")
+            putEntry("pack/assets/minecraft/shaders/core/item.vsh", "// item vsh")
+            putEntry("other/ignored.txt", "ignore me")
+        }
+
+        val loaded = ResourcePackGenerator.loadFromJar(jarPath)
+        assertEquals(
+            setOf("assets/minecraft/shaders/core/item.vsh", "pack.mcmeta"),
+            loaded.keys,
+        )
+        assertEquals("{\"pack\":{}}", loaded["pack.mcmeta"]!!.toString(StandardCharsets.UTF_8))
+        assertEquals("// item vsh", loaded["assets/minecraft/shaders/core/item.vsh"]!!.toString(StandardCharsets.UTF_8))
     }
 }
