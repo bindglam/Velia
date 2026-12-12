@@ -1,9 +1,10 @@
 package io.github.bindglam.velia.minecraft
 
+import com.github.retrooper.packetevents.PacketEvents
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerCamera
 import io.github.bindglam.velia.engine.DefaultTextMetricsProvider
 import io.github.bindglam.velia.engine.Painter
 import io.github.bindglam.velia.geometry.Rect
-import io.github.bindglam.velia.geometry.Rgba
 import io.github.bindglam.velia.layout.TextMetricsProvider
 import io.github.bindglam.velia.layout.Viewport
 import io.github.bindglam.velia.render.RenderBackend
@@ -19,6 +20,7 @@ import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Display
+import org.bukkit.entity.Entity
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.entity.TextDisplay
@@ -37,7 +39,6 @@ import kotlin.math.roundToInt
 
 class MinecraftRenderBackend(
     private val plugin: Plugin,
-    private val cameraBridge: CameraBridge = CameraBridge(plugin.logger),
     private val rotationTracker: PointerRotationTracker? = null,
 ) : RenderBackend {
 
@@ -94,7 +95,7 @@ class MinecraftRenderBackend(
             null
         }
 
-        cameraBridge.sendCamera(player, cameraAnchor)
+        sendCamera(player, cameraAnchor)
         rotationTracker?.beginSession(
             playerId = player.uniqueId,
             sessionId = session.sessionId(),
@@ -234,12 +235,6 @@ class MinecraftRenderBackend(
         }
 
         if (player.isValid) {
-            player.setRotation(state.savedLocation.yaw, state.savedLocation.pitch)
-            cameraBridge.resetCamera(player)
-            if (state.backdropActive) {
-                player.postEffects().remove(BACKDROP_POST_EFFECT)
-                player.postEffects().update()
-            }
             if (state.carrierInstalled && state.savedHotbar != null) {
                 if (state.droppedHotbarOnDeath) {
                     for (slot in 0 until HOTBAR_SIZE) {
@@ -252,8 +247,23 @@ class MinecraftRenderBackend(
                 }
             }
             player.inventory.heldItemSlot = state.savedSlot
+            if (state.backdropActive) {
+                player.postEffects().remove(BACKDROP_POST_EFFECT)
+                player.postEffects().update()
+            }
+            sendCamera(player, player)
+            player.setRotation(state.savedLocation.yaw, state.savedLocation.pitch)
         }
         rotationTracker?.remove(player.uniqueId)
+    }
+
+    private fun sendCamera(player: Player, target: Entity) {
+        try {
+            val user = PacketEvents.getAPI()?.playerManager?.getUser(player) ?: return
+            user.sendPacket(WrapperPlayServerCamera(target.entityId))
+        } catch (t: Throwable) {
+            plugin.logger.warning("Failed to send camera packet to ${player.name}: ${t.javaClass.simpleName}: ${t.message}")
+        }
     }
 
     override fun textMetrics(): TextMetricsProvider = metrics

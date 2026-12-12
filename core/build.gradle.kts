@@ -10,6 +10,8 @@ dependencies {
     implementation(project(":api"))
     testFixturesApi(project(":api"))
     testFixturesCompileOnly("io.papermc.paper:paper-api:${property("minecraft_version")}.build.+")
+
+    compileOnly("com.github.retrooper:packetevents-spigot:2.15.0")
 }
 
 paperPluginYaml {
@@ -21,5 +23,6 @@ paperPluginYaml {
     author = "bindglam"
     foliaSupported = true
     dependencies {
+        server(name = "packetevents", load = PaperPluginYaml.Load.BEFORE, required = true, joinClasspath = true)
     }
 }
