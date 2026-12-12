@@ -1,7 +1,5 @@
 package io.github.bindglam.velia.minecraft
 
-import com.github.retrooper.packetevents.PacketEvents
-import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerCamera
 import io.github.bindglam.velia.engine.DefaultTextMetricsProvider
 import io.github.bindglam.velia.engine.Painter
 import io.github.bindglam.velia.geometry.Rect
@@ -20,7 +18,6 @@ import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Display
-import org.bukkit.entity.Entity
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.entity.TextDisplay
@@ -40,6 +37,7 @@ import kotlin.math.roundToInt
 class MinecraftRenderBackend(
     private val plugin: Plugin,
     private val rotationTracker: PointerRotationTracker? = null,
+    private val transport: PacketDisplayTransport = PacketEventsDisplayTransport(plugin.logger),
 ) : RenderBackend {
 
     private val metrics = DefaultTextMetricsProvider()
@@ -51,8 +49,7 @@ class MinecraftRenderBackend(
     )
 
     private class VisualState(
-        val world: World,
-        val cameraAnchor: TextDisplay,
+        val cameraAnchor: FakeTextDisplay,
         val seatAnchor: TextDisplay?,
         val savedLocation: Location,
         val anchorLocation: Location,
@@ -62,7 +59,7 @@ class MinecraftRenderBackend(
         var backdropActive: Boolean,
         var droppedHotbarOnDeath: Boolean = false,
     ) {
-        val entities = HashMap<String, Display>()
+        val entities = HashMap<String, FakeDisplay>()
         var previousEntries: Map<String, ClippedPrimitive> = emptyMap()
         var previousCursor: RenderPrimitive.Cursor? = null
     }
@@ -75,10 +72,22 @@ class MinecraftRenderBackend(
         val world = eye.world
 
         val anchorLocation = Location(world, eye.x, eye.y, eye.z, 0f, 0f)
-        val cameraAnchor = spawnInvisibleAnchor(world, eye)
-        player.showEntity(plugin, cameraAnchor)
+        val cameraAnchor = FakeTextDisplay(
+            entityId = FakeDisplayEntityIds.next(),
+            uuid = UUID.randomUUID(),
+            x = eye.x,
+            y = eye.y,
+            z = eye.z,
+            yaw = eye.yaw,
+            pitch = eye.pitch,
+        ).apply {
+            text(Component.empty())
+            backgroundColor = Color.fromARGB(0, 0, 0, 0)
+            teleportDuration = 0
+        }
+        cameraAnchor.flush(player, transport)
 
-        val seatAnchorEntity = spawnInvisibleAnchor(world, savedLocation)
+        val seatAnchorEntity = spawnSeatAnchor(world, savedLocation)
         player.showEntity(plugin, seatAnchorEntity)
 
         val resetPitch = abs(eye.pitch) > PointerRotationTracker.PITCH_RESET_THRESHOLD_DEG
@@ -95,7 +104,7 @@ class MinecraftRenderBackend(
             null
         }
 
-        sendCamera(player, cameraAnchor)
+        transport.sendCamera(player, cameraAnchor.entityId)
         rotationTracker?.beginSession(
             playerId = player.uniqueId,
             sessionId = session.sessionId(),
@@ -125,7 +134,6 @@ class MinecraftRenderBackend(
         }
 
         states[session.sessionId()] = VisualState(
-            world = world,
             cameraAnchor = cameraAnchor,
             seatAnchor = seatAnchor,
             savedLocation = savedLocation,
@@ -137,7 +145,7 @@ class MinecraftRenderBackend(
         )
     }
 
-    private fun spawnInvisibleAnchor(world: World, location: Location): TextDisplay {
+    private fun spawnSeatAnchor(world: World, location: Location): TextDisplay {
         return world.spawn(location, TextDisplay::class.java) { td ->
             td.isVisibleByDefault = false
             td.isPersistent = false
@@ -173,11 +181,14 @@ class MinecraftRenderBackend(
             }
         }
 
+        val removedEntityIds = ArrayList<Int>()
+        val touchedEntities = LinkedHashSet<FakeDisplay>()
+
         // Remove despawned or clipped-out entities
         for (oldId in state.previousEntries.keys) {
             if (!currentEntries.containsKey(oldId)) {
-                state.entities.remove(oldId)?.remove()
-                state.entities.remove("$oldId$OUTLINE_SUFFIX")?.remove()
+                removeEntity(state, oldId, removedEntityIds)
+                removeEntity(state, "$oldId$OUTLINE_SUFFIX", removedEntityIds)
             }
         }
 
@@ -185,18 +196,25 @@ class MinecraftRenderBackend(
         for ((id, curr) in currentEntries) {
             val prev = state.previousEntries[id]
             if (prev == null || prev != curr) {
-                upsertPrimitive(state, player, frame.viewport(), id, curr.primitive, curr.clip)
+                upsertPrimitive(state, frame.viewport(), id, curr.primitive, curr.clip, removedEntityIds, touchedEntities)
             }
         }
         state.previousEntries = currentEntries
 
         // Upsert cursor
         if (currentCursor != null && currentCursor != state.previousCursor) {
-            upsertCursor(state, player, frame.viewport(), currentCursor)
+            upsertCursor(state, frame.viewport(), currentCursor, removedEntityIds, touchedEntities)
             state.previousCursor = currentCursor
         } else if (currentCursor == null && state.previousCursor != null) {
-            state.entities.remove(CURSOR_ENTITY_ID)?.remove()
+            removeEntity(state, CURSOR_ENTITY_ID, removedEntityIds)
             state.previousCursor = null
+        }
+
+        if (removedEntityIds.isNotEmpty()) {
+            transport.destroyEntities(player, removedEntityIds.toIntArray())
+        }
+        for (entity in touchedEntities) {
+            entity.flush(player, transport)
         }
     }
 
@@ -218,10 +236,19 @@ class MinecraftRenderBackend(
         val state = states.remove(session.sessionId()) ?: return
         val player = session.player()
 
+        val destroyIds = ArrayList<Int>(state.entities.size + 1)
         for (entity in state.entities.values) {
-            entity.remove()
+            if (entity.isSpawned) {
+                destroyIds.add(entity.entityId)
+            }
+            entity.markRemoved()
         }
         state.entities.clear()
+
+        if (state.cameraAnchor.isSpawned) {
+            destroyIds.add(state.cameraAnchor.entityId)
+        }
+        state.cameraAnchor.markRemoved()
 
         val seat = state.seatAnchor
         if (seat != null && seat.isValid) {
@@ -229,9 +256,6 @@ class MinecraftRenderBackend(
                 seat.removePassenger(player)
             }
             seat.remove()
-        }
-        if (state.cameraAnchor.isValid) {
-            state.cameraAnchor.remove()
         }
 
         if (player.isValid) {
@@ -251,30 +275,25 @@ class MinecraftRenderBackend(
                 player.postEffects().remove(BACKDROP_POST_EFFECT)
                 player.postEffects().update()
             }
-            sendCamera(player, player)
+            transport.sendCamera(player, player.entityId)
+            if (destroyIds.isNotEmpty()) {
+                transport.destroyEntities(player, destroyIds.toIntArray())
+            }
             player.setRotation(state.savedLocation.yaw, state.savedLocation.pitch)
         }
         rotationTracker?.remove(player.uniqueId)
-    }
-
-    private fun sendCamera(player: Player, target: Entity) {
-        try {
-            val user = PacketEvents.getAPI()?.playerManager?.getUser(player) ?: return
-            user.sendPacket(WrapperPlayServerCamera(target.entityId))
-        } catch (t: Throwable) {
-            plugin.logger.warning("Failed to send camera packet to ${player.name}: ${t.javaClass.simpleName}: ${t.message}")
-        }
     }
 
     override fun textMetrics(): TextMetricsProvider = metrics
 
     private fun upsertPrimitive(
         state: VisualState,
-        player: Player,
         viewport: Viewport,
         id: String,
         prim: RenderPrimitive,
         clip: Rect?,
+        removedEntityIds: MutableList<Int>,
+        touchedEntities: MutableSet<FakeDisplay>,
     ) {
         val clipMinYNorm = if (clip != null) (clip.y() / viewport.logicalHeight()).coerceIn(0f, 1f) else 0f
         val clipMaxYNorm = if (clip != null) (clip.bottom() / viewport.logicalHeight()).coerceIn(0f, 1f) else 1f
@@ -284,7 +303,7 @@ class MinecraftRenderBackend(
             is RenderPrimitive.RoundedRect -> {
                 val visibleBounds = clip?.let { prim.bounds().intersect(it) } ?: prim.bounds()
                 if (visibleBounds.size().isEmpty()) {
-                    state.entities.remove(id)?.remove()
+                    removeEntity(state, id, removedEntityIds)
                     return
                 }
 
@@ -298,13 +317,13 @@ class MinecraftRenderBackend(
                         val center = visibleBounds.center()
                         val trans = ViewportProjection.toOrthoTranslation(viewport, center.x(), center.y(), orthoZ)
                         val isoSize = ViewportProjection.toOrthoSize(viewport, visibleBounds.width(), visibleBounds.height())
-                        val entity = ensureItemDisplay(state, player, id)
+                        val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                         entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                         entity.brightness = Display.Brightness(encodeAlpha4(prim.shadow().color().a() * prim.opacity()), 15)
                         entity.setItemStack(CarrierItemFactory.createSdfGlowItem(prim.shadow().color()))
                         entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.2f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
                     } else {
-                        state.entities.remove(id)?.remove()
+                        removeEntity(state, id, removedEntityIds)
                     }
                     return
                 }
@@ -320,7 +339,7 @@ class MinecraftRenderBackend(
                     max(prim.radius().bottomLeft(), prim.radius().bottomRight()),
                 )
 
-                val entity = ensureItemDisplay(state, player, id)
+                val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.brightness = Display.Brightness(
                     encodeAlpha4(prim.fillColor().a() * prim.opacity()),
@@ -347,7 +366,7 @@ class MinecraftRenderBackend(
                 val trans = ViewportProjection.toOrthoTranslation(viewport, prim.center().x(), prim.center().y(), orthoZ)
                 val isoSize = ViewportProjection.toOrthoSize(viewport, diameter, diameter)
 
-                val entity = ensureItemDisplay(state, player, id)
+                val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.brightness = Display.Brightness(encodeAlpha4(prim.color().a()), 15)
                 entity.setItemStack(
@@ -369,7 +388,7 @@ class MinecraftRenderBackend(
                 val orthoZ = ViewportProjection.orthoZFor(prim.zOrder(), Painter.OVERLAY_Z_BASE)
                 val geom = ViewportProjection.orthoLineGeometry(viewport, prim.from(), prim.to(), prim.thickness(), orthoZ)
 
-                val entity = ensureItemDisplay(state, player, id)
+                val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.brightness = Display.Brightness(encodeAlpha4(prim.color().a()), 0)
                 entity.setItemStack(
@@ -402,7 +421,7 @@ class MinecraftRenderBackend(
                 val lineWidthPx = max(140, (isoW / textScale * 40f * 1.45f).toInt())
                 val alphaByte = (prim.opacity().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
 
-                val entity = ensureTextDisplay(state, player, id)
+                val entity = ensureTextDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.text(prim.content())
                 entity.lineWidth = lineWidthPx
                 entity.backgroundColor = Color.fromARGB(0, 0, 0, 0)
@@ -424,7 +443,7 @@ class MinecraftRenderBackend(
                 val isoSize = ViewportProjection.toOrthoSize(viewport, prim.bounds().width(), prim.bounds().height())
                 val size = min(isoSize.x, isoSize.y)
 
-                val entity = ensureItemDisplay(state, player, id)
+                val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.setItemStack(prim.item())
                 entity.transformation = Transformation(trans, Quaternionf(), Vector3f(size, size, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
@@ -436,7 +455,7 @@ class MinecraftRenderBackend(
                 val trans = ViewportProjection.toOrthoTranslation(viewport, center.x(), center.y(), orthoZ)
                 val isoSize = ViewportProjection.toOrthoSize(viewport, prim.bounds().width(), prim.bounds().height())
 
-                val entity = ensureItemDisplay(state, player, id)
+                val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.setItemStack(CarrierItemFactory.createTextureItem(prim.texture(), prim.tint()))
                 entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
@@ -462,7 +481,7 @@ class MinecraftRenderBackend(
                     .rotateX(Math.toRadians(rot.x().toDouble()).toFloat())
                     .rotateZ(Math.toRadians(rot.z().toDouble()).toFloat())
 
-                val entity = ensureItemDisplay(state, player, id)
+                val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                 entity.setItemStack(CarrierItemFactory.createModelItem(prim.item(), prim.modelKey()))
                 entity.transformation = Transformation(
@@ -475,7 +494,7 @@ class MinecraftRenderBackend(
 
                 val outlineId = "$id$OUTLINE_SUFFIX"
                 if (prim.outline().enabled()) {
-                    val outlineEntity = ensureItemDisplay(state, player, outlineId)
+                    val outlineEntity = ensureItemDisplay(state, outlineId, removedEntityIds, touchedEntities)
                     val c = prim.outline().color()
                     val encoded = ShaderCodec.encodeOutlineRgb332(c.r(), c.g(), c.b())
                     val expand = 1.07f + (prim.outline().thickness().coerceIn(0.5f, 8f) - 2f) * 0.015f
@@ -500,7 +519,7 @@ class MinecraftRenderBackend(
                         Quaternionf(),
                     )
                 } else {
-                    state.entities.remove(outlineId)?.remove()
+                    removeEntity(state, outlineId, removedEntityIds)
                 }
             }
 
@@ -510,56 +529,87 @@ class MinecraftRenderBackend(
 
     private fun upsertCursor(
         state: VisualState,
-        player: Player,
         viewport: Viewport,
         cursor: RenderPrimitive.Cursor,
+        removedEntityIds: MutableList<Int>,
+        touchedEntities: MutableSet<FakeDisplay>,
     ) {
         val cx = cursor.position().x() + cursor.size() * 0.5f - cursor.hotspot().x()
         val cy = cursor.position().y() + cursor.size() * 0.5f - cursor.hotspot().y()
         val trans = ViewportProjection.toOrthoTranslation(viewport, cx, cy, ViewportProjection.ORTHO_Z_CURSOR)
         val isoSize = ViewportProjection.toOrthoSize(viewport, cursor.size(), cursor.size())
 
-        val entity = ensureItemDisplay(state, player, CURSOR_ENTITY_ID)
+        val entity = ensureItemDisplay(state, CURSOR_ENTITY_ID, removedEntityIds, touchedEntities)
         entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
         entity.setItemStack(CarrierItemFactory.createCursorItem(cursor.modelKey()))
         entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
     }
 
-    private fun ensureItemDisplay(state: VisualState, player: Player, id: String): ItemDisplay {
-        val existing = state.entities[id] as? ItemDisplay
+    private fun ensureItemDisplay(
+        state: VisualState,
+        id: String,
+        removedEntityIds: MutableList<Int>,
+        touchedEntities: MutableSet<FakeDisplay>,
+    ): FakeItemDisplay {
+        val existing = state.entities[id] as? FakeItemDisplay
         if (existing != null && existing.isValid) {
             existing.interpolationDuration = 1
             existing.interpolationDelay = 0
+            touchedEntities.add(existing)
             return existing
         }
-        state.entities.remove(id)?.remove()
-        val spawned = state.world.spawn(state.anchorLocation, ItemDisplay::class.java) { d ->
-            configureDisplay(d)
-        }
-        player.showEntity(plugin, spawned)
-        state.entities[id] = spawned
-        return spawned
+        removeEntity(state, id, removedEntityIds)
+        val anchor = state.anchorLocation
+        val created = FakeItemDisplay(
+            entityId = FakeDisplayEntityIds.next(),
+            uuid = UUID.randomUUID(),
+            x = anchor.x,
+            y = anchor.y,
+            z = anchor.z,
+        )
+        configureDisplay(created)
+        state.entities[id] = created
+        touchedEntities.add(created)
+        return created
     }
 
-    private fun ensureTextDisplay(state: VisualState, player: Player, id: String): TextDisplay {
-        val existing = state.entities[id] as? TextDisplay
+    private fun ensureTextDisplay(
+        state: VisualState,
+        id: String,
+        removedEntityIds: MutableList<Int>,
+        touchedEntities: MutableSet<FakeDisplay>,
+    ): FakeTextDisplay {
+        val existing = state.entities[id] as? FakeTextDisplay
         if (existing != null && existing.isValid) {
             existing.interpolationDuration = 1
             existing.interpolationDelay = 0
+            touchedEntities.add(existing)
             return existing
         }
-        state.entities.remove(id)?.remove()
-        val spawned = state.world.spawn(state.anchorLocation, TextDisplay::class.java) { d ->
-            configureDisplay(d)
-        }
-        player.showEntity(plugin, spawned)
-        state.entities[id] = spawned
-        return spawned
+        removeEntity(state, id, removedEntityIds)
+        val anchor = state.anchorLocation
+        val created = FakeTextDisplay(
+            entityId = FakeDisplayEntityIds.next(),
+            uuid = UUID.randomUUID(),
+            x = anchor.x,
+            y = anchor.y,
+            z = anchor.z,
+        )
+        configureDisplay(created)
+        state.entities[id] = created
+        touchedEntities.add(created)
+        return created
     }
 
-    private fun configureDisplay(display: Display) {
-        display.isVisibleByDefault = false
-        display.isPersistent = false
+    private fun removeEntity(state: VisualState, id: String, removedEntityIds: MutableList<Int>) {
+        val removed = state.entities.remove(id) ?: return
+        if (removed.isSpawned) {
+            removedEntityIds.add(removed.entityId)
+        }
+        removed.markRemoved()
+    }
+
+    private fun configureDisplay(display: FakeDisplay) {
         display.billboard = Display.Billboard.FIXED
         display.brightness = Display.Brightness(15, 15)
         display.interpolationDuration = 0

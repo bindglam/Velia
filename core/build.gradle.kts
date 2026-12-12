@@ -12,6 +12,8 @@ dependencies {
     testFixturesCompileOnly("io.papermc.paper:paper-api:${property("minecraft_version")}.build.+")
 
     compileOnly("com.github.retrooper:packetevents-spigot:2.15.0")
+    testImplementation("com.github.retrooper:packetevents-spigot:2.15.0")
+    testRuntimeOnly("io.netty:netty-all:4.1.72.Final")
 }
 
 paperPluginYaml {
