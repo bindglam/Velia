@@ -17,8 +17,8 @@ object ViewportProjection {
     const val DEFAULT_VERTICAL_FOV_DEG: Float = 85f
     const val Z_STEP: Float = 0.0012f
 
-    const val ORTHO_SENTINEL_Y: Float = 10000f
-    const val ORTHO_OUTLINE_SENTINEL_Y: Float = 20000f
+    const val ORTHO_SENTINEL_Z: Float = -4000f
+    const val ORTHO_OUTLINE_SENTINEL_Z: Float = -8000f
     const val ORTHO_Z_BASE: Float = 0.20f
     const val ORTHO_Z_STEP: Float = 0.004f
     const val ORTHO_Z_MODEL3D_OUTLINE: Float = 1.75f
@@ -186,7 +186,7 @@ object ViewportProjection {
     fun toOrthoTranslation(viewport: Viewport, screenX: Float, screenY: Float, orthoZ: Float): Vector3f {
         val halfH = viewport.logicalHeight() * 0.5f
         val halfW = viewport.logicalWidth() * 0.5f
-        return Vector3f((screenX - halfW) / halfH, ORTHO_SENTINEL_Y + (halfH - screenY) / halfH, orthoZ)
+        return Vector3f((screenX - halfW) / halfH, (halfH - screenY) / halfH, ORTHO_SENTINEL_Z + orthoZ)
     }
 
     fun toOrthoSize(viewport: Viewport, widthPx: Float, heightPx: Float): Vector2f {

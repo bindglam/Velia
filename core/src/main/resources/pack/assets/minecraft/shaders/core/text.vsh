@@ -27,9 +27,9 @@ layout(location = 3) out vec2 texCoord0;
 
 void main() {
 #ifdef AFFECTED_BY_FOG_AND_LIGHT
-    bool isVeliaOrtho = (Position.y > 5000.0 && Position.y < 15000.0);
+    bool isVeliaOrtho = (Position.z < -2000.0 && Position.z > -6000.0);
     if (isVeliaOrtho) {
-        vec3 uiPos = vec3(Position.x, Position.y - 10000.0, Position.z);
+        vec3 uiPos = vec3(Position.x, Position.y, Position.z + 4000.0);
         float invAspect = abs(ProjMat[0][0] / max(abs(ProjMat[1][1]), 1e-5));
         float ySign = ProjMat[1][1] < 0.0 ? -1.0 : 1.0;
         float ndcX = uiPos.x * invAspect;

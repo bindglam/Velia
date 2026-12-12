@@ -133,16 +133,16 @@ class ShaderCodecAndProjectionTest {
 
         val center = ViewportProjection.toOrthoTranslation(viewport, 960f, 540f, orthoZ = 0.5f)
         assertEquals(0f, center.x, 0.001f)
-        assertEquals(ViewportProjection.ORTHO_SENTINEL_Y, center.y, 0.001f)
-        assertEquals(0.5f, center.z, 0.001f)
+        assertEquals(0f, center.y, 0.001f)
+        assertEquals(ViewportProjection.ORTHO_SENTINEL_Z + 0.5f, center.z, 0.001f)
 
         val topLeft = ViewportProjection.toOrthoTranslation(viewport, 0f, 0f, orthoZ = 0.5f)
         assertEquals(-16f / 9f, topLeft.x, 0.001f)
-        assertEquals(ViewportProjection.ORTHO_SENTINEL_Y + 1f, topLeft.y, 0.001f)
+        assertEquals(1f, topLeft.y, 0.001f)
 
         val bottomRight = ViewportProjection.toOrthoTranslation(viewport, 1920f, 1080f, orthoZ = 0.5f)
         assertEquals(16f / 9f, bottomRight.x, 0.001f)
-        assertEquals(ViewportProjection.ORTHO_SENTINEL_Y - 1f, bottomRight.y, 0.001f)
+        assertEquals(-1f, bottomRight.y, 0.001f)
 
         val mainZ = ViewportProjection.orthoZFor(zOrder = 20, overlayZBase = 500)
         val outlineZ = ViewportProjection.ORTHO_Z_MODEL3D_OUTLINE
@@ -163,7 +163,8 @@ class ShaderCodecAndProjectionTest {
         assertEquals(1080f / 540f, horiz.lengthIso, 0.001f)
         assertEquals(3f / 540f, horiz.thicknessIso, 0.001f)
         assertEquals(0f, horiz.angleRad, 0.001f)
-        assertEquals(ViewportProjection.ORTHO_SENTINEL_Y, horiz.translation.y, 0.001f)
+        assertEquals(0f, horiz.translation.y, 0.001f)
+        assertEquals(ViewportProjection.ORTHO_SENTINEL_Z + overlayZ, horiz.translation.z, 0.001f)
 
         val diag = ViewportProjection.orthoLineGeometry(
             viewport = viewport,
@@ -173,6 +174,49 @@ class ShaderCodecAndProjectionTest {
             orthoZ = overlayZ,
         )
         assertEquals(-(PI / 4).toFloat(), diag.angleRad, 0.001f)
+    }
+
+    @Test
+    fun `ortho sentinel Z guarantees back-to-front translucent distance sorting across screen positions`() {
+        val viewport = Viewport(1920f, 1080f, 0f)
+
+        val lowerPanel = ViewportProjection.toOrthoTranslation(
+            viewport,
+            960f,
+            1000f,
+            ViewportProjection.orthoZFor(zOrder = 25, overlayZBase = 500),
+        )
+        val centerBackdrop = ViewportProjection.toOrthoTranslation(
+            viewport,
+            960f,
+            540f,
+            ViewportProjection.orthoZFor(zOrder = 501, overlayZBase = 500),
+        )
+        val centerDialog = ViewportProjection.toOrthoTranslation(
+            viewport,
+            960f,
+            540f,
+            ViewportProjection.orthoZFor(zOrder = 502, overlayZBase = 500),
+        )
+
+        // VertexSorting.byDistance draws larger dist^2 first (back-to-front)
+        assertTrue(lowerPanel.lengthSquared() > centerBackdrop.lengthSquared())
+        assertTrue(centerBackdrop.lengthSquared() > centerDialog.lengthSquared())
+
+        // Even a single zOrder step beats extreme 32:9 ultrawide corner XY variance
+        val zBase = ViewportProjection.orthoZFor(zOrder = 10, overlayZBase = 500)
+        val zNext = ViewportProjection.orthoZFor(zOrder = 11, overlayZBase = 500)
+        val centerCurrentZ = Vector3f(0f, 0f, ViewportProjection.ORTHO_SENTINEL_Z + zBase)
+        val ultrawideCornerNextZ = Vector3f(3.56f, 1f, ViewportProjection.ORTHO_SENTINEL_Z + zNext)
+        assertTrue(centerCurrentZ.lengthSquared() > ultrawideCornerNextZ.lengthSquared())
+
+        // Fill (0), bordered overlay (+0.00125), and next zOrder (+0.004) remain distinct and strictly ordered in float32
+        val basePos = ViewportProjection.toOrthoTranslation(viewport, 960f, 540f, ViewportProjection.ORTHO_Z_BASE)
+        val borderPos = Vector3f(basePos.x, basePos.y, basePos.z + 0.00125f)
+        val nextZPos = Vector3f(basePos.x, basePos.y, basePos.z + ViewportProjection.ORTHO_Z_STEP)
+        assertTrue(basePos.z < borderPos.z && borderPos.z < nextZPos.z)
+        assertTrue(basePos.lengthSquared() > borderPos.lengthSquared())
+        assertTrue(borderPos.lengthSquared() > nextZPos.lengthSquared())
     }
 
     @Test

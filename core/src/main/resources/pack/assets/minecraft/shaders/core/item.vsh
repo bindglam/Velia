@@ -39,11 +39,11 @@ layout(location = 8) flat out vec4 veliaRawColor;
 layout(location = 9) flat out ivec2 veliaLightCode;
 
 void main() {
-    bool isVeliaOrtho = (Position.y > 5000.0 && Position.y < 15000.0);
-    bool isVeliaOutline = (Position.y > 15000.0 && Position.y < 25000.0);
+    bool isVeliaOrtho = (Position.z < -2000.0 && Position.z > -6000.0);
+    bool isVeliaOutline = (Position.z < -6000.0 && Position.z > -10000.0);
     if (isVeliaOrtho || isVeliaOutline) {
-        float sentinelY = isVeliaOutline ? 20000.0 : 10000.0;
-        vec3 uiPos = vec3(Position.x, Position.y - sentinelY, Position.z);
+        float sentinelZ = isVeliaOutline ? -8000.0 : -4000.0;
+        vec3 uiPos = vec3(Position.x, Position.y, Position.z - sentinelZ);
         if (isVeliaOutline) {
             vec2 nXY = Normal.xy;
             float nLen = length(nXY);

@@ -487,8 +487,8 @@ class MinecraftRenderBackend(
                     )
                     val outlineTrans = Vector3f(
                         outlineBaseTrans.x + t.x() * offsetScale,
-                        outlineBaseTrans.y - ViewportProjection.ORTHO_SENTINEL_Y + ViewportProjection.ORTHO_OUTLINE_SENTINEL_Y + t.y() * offsetScale,
-                        outlineBaseTrans.z + t.z() * offsetScale,
+                        outlineBaseTrans.y + t.y() * offsetScale,
+                        outlineBaseTrans.z - ViewportProjection.ORTHO_SENTINEL_Z + ViewportProjection.ORTHO_OUTLINE_SENTINEL_Z + t.z() * offsetScale,
                     )
                     outlineEntity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                     outlineEntity.brightness = Display.Brightness(encoded.blockLight, encoded.skyLight)
