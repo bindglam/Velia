@@ -22,6 +22,7 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.entity.TextDisplay
+import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
@@ -55,14 +56,14 @@ class MinecraftRenderBackend(
         val savedLocation: Location,
         val anchorLocation: Location,
         val savedSlot: Int,
-        val savedHeldItem: ItemStack?,
+        val savedHotbar: Array<ItemStack?>?,
         val carrierInstalled: Boolean,
         var backdropActive: Boolean,
+        var droppedHotbarOnDeath: Boolean = false,
     ) {
         val entities = HashMap<String, Display>()
         var previousEntries: Map<String, ClippedPrimitive> = emptyMap()
         var previousCursor: RenderPrimitive.Cursor? = null
-        var lastBackdropRgb: Int = -1
     }
 
     override fun mount(session: UiSession) {
@@ -104,9 +105,16 @@ class MinecraftRenderBackend(
 
         val installCarrier = app.input().hideFirstPersonHand() || app.input().dragUsesItemUsePacket()
         val savedSlot = player.inventory.heldItemSlot
-        val savedItem = if (installCarrier) player.inventory.getItem(savedSlot)?.clone() else null
+        val savedHotbar = if (installCarrier) {
+            Array(HOTBAR_SIZE) { slot -> player.inventory.getItem(slot)?.clone() }
+        } else {
+            null
+        }
         if (installCarrier) {
-            player.inventory.setItem(savedSlot, CarrierItemFactory.createCarrierItem(0))
+            val carrier = CarrierItemFactory.createCarrierItem(0)
+            for (slot in 0 until HOTBAR_SIZE) {
+                player.inventory.setItem(slot, carrier.clone())
+            }
         }
 
         val backdropEnabled = app.backdrop().enabled()
@@ -122,7 +130,7 @@ class MinecraftRenderBackend(
             savedLocation = savedLocation,
             anchorLocation = anchorLocation,
             savedSlot = savedSlot,
-            savedHeldItem = savedItem,
+            savedHotbar = savedHotbar,
             carrierInstalled = installCarrier,
             backdropActive = backdropEnabled,
         )
@@ -141,20 +149,6 @@ class MinecraftRenderBackend(
     override fun commit(session: UiSession, frame: RenderFrame) {
         val state = states[session.sessionId()] ?: return
         val player = session.player()
-
-        // Update backdrop parameters via carrier dyed_color if enabled
-        val backdrop = frame.primitives().firstOrNull { it is RenderPrimitive.Backdrop } as? RenderPrimitive.Backdrop
-        if (backdrop != null && state.carrierInstalled) {
-            val encoded = ShaderCodec.encodeBackdrop(
-                backdrop.blurRadius(),
-                backdrop.vignetteStrength(),
-                backdrop.progress(),
-            )
-            if (encoded != state.lastBackdropRgb) {
-                state.lastBackdropRgb = encoded
-                player.inventory.setItem(state.savedSlot, CarrierItemFactory.createCarrierItem(encoded))
-            }
-        }
 
         // Collect clipped primitives
         val clipStack = ArrayDeque<Rect>()
@@ -205,6 +199,20 @@ class MinecraftRenderBackend(
         }
     }
 
+    fun prepareDeathClose(session: UiSession, event: PlayerDeathEvent) {
+        val state = states[session.sessionId()] ?: return
+        val savedHotbar = state.savedHotbar
+        if (!state.carrierInstalled || savedHotbar == null || event.keepInventory) return
+
+        event.drops.removeIf { CarrierItemFactory.isCarrierItem(it) }
+        for (item in savedHotbar) {
+            if (item != null && !item.type.isAir) {
+                event.drops.add(item.clone())
+            }
+        }
+        state.droppedHotbarOnDeath = true
+    }
+
     override fun unmount(session: UiSession) {
         val state = states.remove(session.sessionId()) ?: return
         val player = session.player()
@@ -232,9 +240,18 @@ class MinecraftRenderBackend(
                 player.postEffects().remove(BACKDROP_POST_EFFECT)
                 player.postEffects().update()
             }
-            if (state.carrierInstalled) {
-                player.inventory.setItem(state.savedSlot, state.savedHeldItem)
+            if (state.carrierInstalled && state.savedHotbar != null) {
+                if (state.droppedHotbarOnDeath) {
+                    for (slot in 0 until HOTBAR_SIZE) {
+                        player.inventory.setItem(slot, null)
+                    }
+                } else {
+                    for (slot in 0 until HOTBAR_SIZE) {
+                        player.inventory.setItem(slot, state.savedHotbar[slot])
+                    }
+                }
             }
+            player.inventory.heldItemSlot = state.savedSlot
         }
         rotationTracker?.remove(player.uniqueId)
     }
@@ -585,6 +602,7 @@ class MinecraftRenderBackend(
 
     companion object {
         val BACKDROP_POST_EFFECT: Key = Key.key("velia", "backdrop_blur")
+        private const val HOTBAR_SIZE = 9
         private const val CURSOR_ENTITY_ID = "__cursor__"
         private const val OUTLINE_SUFFIX = ":outline"
         private val ITEM_ORTHO_RIGHT_ROT: Quaternionf = Quaternionf().rotateY(Math.PI.toFloat())

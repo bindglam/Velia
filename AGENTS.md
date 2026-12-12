@@ -82,7 +82,8 @@ All responses and code decisions must be grounded strictly in observed files, sy
   - Built-in SDF textures in `core/src/main/resources/pack/assets/velia/textures/item/ui/` act as shader mode markers (`sdf_quad.png` mode `253`, `sdf_border.png` mode `252`, `sdf_glow.png` mode `251`), matched in `item.fsh` (`A ≈ 254/255`, `R,G > 0.99`).
   - Fill/border colors pass via `CUSTOM_MODEL_DATA`; alpha and corner radius pass via `Display.Brightness` (`UV2` → `veliaLightCode`); 3D outline RGB332 colors pass via `ShaderCodec.encodeOutlineRgb332`.
 - **Camera & Input Handling**:
-  - Lock view cleanly using `cameraAnchor` (`CameraBridge`) + `seatAnchor` (`TextDisplay` passenger), poll rotation deltas via `PointerRotationTracker`, and detect drag hold/release using the temporary `velia:ui/carrier` (`CONSUMABLE`) held item while restoring `savedHeldItem` on `unmount`.
+  - Lock view cleanly using `cameraAnchor` (`CameraBridge`) + `seatAnchor` (`TextDisplay` passenger), poll rotation deltas via `PointerRotationTracker`, and detect drag hold/release using the temporary `velia:ui/carrier` (`CONSUMABLE`) item installed across all 9 hotbar slots (`0..8`) while restoring `savedHotbar` + `savedSlot` on `unmount` (and sanitizing death drops via `prepareDeathClose`).
+  - Leave `PlayerItemHeldEvent` uncancelled when the carrier is installed so client and server hotbar slots stay synchronized instead of desyncing `carriedIndex` onto an empty slot; still cancel `PlayerItemHeldEvent` when carrier is disabled, and release any active right-drag on slot change or missed `PlayerStopUsingItemEvent` recovery.
   - Keep scheduling Folia-compatible (`player.scheduler.runAtFixedRate`, `server.globalRegionScheduler`).
 
 ---

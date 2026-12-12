@@ -52,7 +52,12 @@ class VeliaPlugin : Velia, JavaPlugin() {
         )
         inputListener = MinecraftInputListener(uiManager, rotationTracker)
 
-        server.pluginManager.registerEvents(VeliaSessionListener(uiManager), this)
+        server.pluginManager.registerEvents(
+            VeliaSessionListener(uiManager) { session, event ->
+                renderBackend.prepareDeathClose(session, event)
+            },
+            this,
+        )
         server.pluginManager.registerEvents(inputListener, this)
 
         resourcePackManager = VeliaResourcePackManager(resourceRegistry, resourcePackPath())

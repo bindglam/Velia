@@ -31,6 +31,7 @@ class MinecraftInputListener(
 
     private val wasSneaking = ConcurrentHashMap<UUID, Boolean>()
     private val isRightDragging = ConcurrentHashMap<UUID, Boolean>()
+    private val rightDragStartTick = ConcurrentHashMap<UUID, Long>()
     private val lastLeftClickTick = ConcurrentHashMap<UUID, Long>()
 
     fun pollRotation(player: Player) {
@@ -38,6 +39,12 @@ class MinecraftInputListener(
         if (session == null) {
             cleanup(player.uniqueId)
             return
+        }
+        val dragStart = rightDragStartTick[player.uniqueId]
+        if (dragStart != null && isRightDragging[player.uniqueId] == true) {
+            if (player.world.fullTime > dragStart && !player.isHandRaised) {
+                releaseRightDrag(player.uniqueId, session)
+            }
         }
         val loc = player.location
         val delta = rotationTracker.sample(player.uniqueId, session.sessionId(), loc.yaw, loc.pitch)
@@ -100,8 +107,10 @@ class MinecraftInputListener(
                 if (session.app().input().dragUsesItemUsePacket()) {
                     event.setUseInteractedBlock(Event.Result.DENY)
                     event.setUseItemInHand(Event.Result.ALLOW)
-                    isRightDragging[player.uniqueId] = true
-                    session.handlePointerDown(MouseButton.LEFT)
+                    rightDragStartTick[player.uniqueId] = player.world.fullTime
+                    if (isRightDragging.put(player.uniqueId, true) != true) {
+                        session.handlePointerDown(MouseButton.LEFT)
+                    }
                 } else {
                     event.isCancelled = true
                     session.handlePointerDown(MouseButton.RIGHT)
@@ -125,7 +134,10 @@ class MinecraftInputListener(
         if (event.hand != EquipmentSlot.HAND) return
         val player = event.player
         val session = activeSession(player) ?: return
-        if (isRightDragging[player.uniqueId] == true) return
+        if (isRightDragging[player.uniqueId] == true) {
+            if (player.isHandRaised) return
+            releaseRightDrag(player.uniqueId, session)
+        }
 
         val tick = player.world.fullTime
         val prevTick = lastLeftClickTick.put(player.uniqueId, tick)
@@ -140,9 +152,8 @@ class MinecraftInputListener(
     fun onStopUsingItem(event: PlayerStopUsingItemEvent) {
         val player = event.player
         val session = activeSession(player) ?: return
-        if (isRightDragging.remove(player.uniqueId) == true) {
-            session.handlePointerUp(MouseButton.LEFT)
-        }
+        rightDragStartTick.remove(player.uniqueId)
+        releaseRightDrag(player.uniqueId, session)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -150,7 +161,13 @@ class MinecraftInputListener(
         val player = event.player
         val session = activeSession(player) ?: return
 
-        event.isCancelled = true
+        val input = session.app().input()
+        val carrierInstalled = input.hideFirstPersonHand() || input.dragUsesItemUsePacket()
+        if (!carrierInstalled) {
+            event.isCancelled = true
+        }
+        releaseRightDrag(player.uniqueId, session)
+
         val delta = ShaderCodec.wrapHotbarDelta(event.previousSlot, event.newSlot)
         if (delta != 0) {
             session.handleWheel(0f, -delta.toFloat())
@@ -187,8 +204,16 @@ class MinecraftInputListener(
     fun cleanup(playerId: UUID) {
         wasSneaking.remove(playerId)
         isRightDragging.remove(playerId)
+        rightDragStartTick.remove(playerId)
         lastLeftClickTick.remove(playerId)
         rotationTracker.remove(playerId)
+    }
+
+    private fun releaseRightDrag(playerId: UUID, session: VeliaUiSession) {
+        if (isRightDragging.remove(playerId) == true) {
+            rightDragStartTick.remove(playerId)
+            session.handlePointerUp(MouseButton.LEFT)
+        }
     }
 
     private fun activeSession(player: Player): VeliaUiSession? {

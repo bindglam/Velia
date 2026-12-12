@@ -47,6 +47,11 @@ object CarrierItemFactory {
         return stack
     }
 
+    fun isCarrierItem(stack: ItemStack?): Boolean {
+        if (stack == null || stack.type != Material.LEATHER_HORSE_ARMOR) return false
+        return stack.getData(DataComponentTypes.ITEM_MODEL) == CARRIER_MODEL_KEY
+    }
+
     fun createSdfQuadItem(
         fill: Rgba,
         border: Border,
