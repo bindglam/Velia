@@ -73,7 +73,7 @@ class VeliaPlugin : Velia, JavaPlugin() {
 
     override fun resources(): ResourceRegistry = resourceRegistry
 
-    fun resourcePackPath(): Path = dataFolder.toPath().resolve("resourcepack/velia-pack.zip")
+    fun resourcePackPath(): Path = dataFolder.toPath().resolve("pack.zip")
 
     fun generateResourcePack(): ResourcePackGenerator.GeneratedPack {
         return ResourcePackGenerator.generateZip(resourceRegistry, resourcePackPath())
