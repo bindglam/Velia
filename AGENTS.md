@@ -28,7 +28,7 @@ All responses and code decisions must be grounded strictly in observed files, sy
   Verify all test result directories report `failures="0" errors="0" skipped="0"`:
   - `core/build/test-results/test/*.xml` (engine, projection/codec, resource pack suites)
   - `dsl/build/test-results/test/*.xml` (`VeliaDslTest`)
-  - `demo/build/test-results/test/*.xml` (`ReactorStudioDemoTest`, `ShopDemoTest`, `WeaponsDemoTest`)
+  - `demo/build/test-results/test/*.xml` (`ReactorStudioDemoTest`, `ShopDemoTest`, `WeaponsDemoTest`, `SkillTreeDemoTest`)
 - **Plugin JAR checks**:
   - Core plugin (`build/libs/Velia-*.jar`): confirm `pack/` and `templates/` entries are present with no `.DS_Store`, no `io/github/bindglam/velia/dsl/` classes, and no `io/github/bindglam/velia/demo/` classes.
   - Demo plugin (`demo/build/libs/demo-*.jar`): confirm `VeliaDemoPlugin.class`, `paper-plugin.yml`, `io/github/bindglam/velia/dsl/`, and relocated `io/github/bindglam/velia/demo/shaded/kotlin/` are present, and `:api` (`Velia.class`) is NOT bundled.

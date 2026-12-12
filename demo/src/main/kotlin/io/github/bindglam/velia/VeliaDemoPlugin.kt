@@ -3,6 +3,7 @@ package io.github.bindglam.velia
 import com.mojang.brigadier.Command
 import io.github.bindglam.velia.demo.ReactorStudioDemoApp
 import io.github.bindglam.velia.demo.ShopDemoApp
+import io.github.bindglam.velia.demo.SkillTreeDemoApp
 import io.github.bindglam.velia.demo.WeaponsDemoApp
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
@@ -37,6 +38,14 @@ class VeliaDemoPlugin : JavaPlugin() {
                 .then(
                     Commands.literal("shop")
                         .executes(playerAction { VeliaProvider.get().ui().open(it, ShopDemoApp.create()) }),
+                )
+                .then(
+                    Commands.literal("skilltree")
+                        .executes(playerAction { VeliaProvider.get().ui().open(it, SkillTreeDemoApp.create()) }),
+                )
+                .then(
+                    Commands.literal("skills")
+                        .executes(playerAction { VeliaProvider.get().ui().open(it, SkillTreeDemoApp.create()) }),
                 )
                 .then(
                     Commands.literal("close")
