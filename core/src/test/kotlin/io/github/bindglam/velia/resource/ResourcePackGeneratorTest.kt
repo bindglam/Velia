@@ -3,14 +3,21 @@ package io.github.bindglam.velia.resource
 import net.kyori.adventure.key.Key
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.awt.Color
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import java.util.zip.ZipFile
@@ -19,16 +26,8 @@ import javax.imageio.ImageIO
 class ResourcePackGeneratorTest {
 
     @Test
-    fun `generates valid MC 26_4 resource pack zip with shaders models fonts and sha1`(@TempDir tempDir: Path) {
+    fun `generates valid MC 26_4 resource pack zip with shaders textures and sha1`(@TempDir tempDir: Path) {
         val registry = VeliaResourceRegistry()
-
-        val ttfFile = tempDir.resolve("ui.ttf")
-        Files.write(ttfFile, byteArrayOf(0x00, 0x01, 0x00, 0x00))
-        registry.registerFont(FontAsset.of(Key.key("demo", "ui"), ttfFile, 12f, 8f))
-
-        val modelFile = tempDir.resolve("sword_blade.json")
-        Files.writeString(modelFile, """{"parent":"minecraft:item/handheld"}""")
-        registry.registerModel(ModelAsset.of(Key.key("demo", "sword_blade"), modelFile))
 
         val texFile = tempDir.resolve("badge.png")
         Files.write(texFile, byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))
@@ -37,9 +36,9 @@ class ResourcePackGeneratorTest {
         val outZip = tempDir.resolve("velia-pack.zip")
         val generated = ResourcePackGenerator.generateZip(registry, outZip)
 
-        assertTrue(Files.isRegularFile(generated.zipPath))
-        assertEquals(40, generated.sha1Hex.length)
-        assertTrue(generated.sha1Hex.all { it in '0'..'9' || it in 'a'..'f' })
+        assertTrue(Files.isRegularFile(generated.zipPath()))
+        assertEquals(40, generated.sha1Hex().length)
+        assertTrue(generated.sha1Hex().all { it in '0'..'9' || it in 'a'..'f' })
 
         ZipFile(outZip.toFile()).use { zip ->
             fun readText(entry: String): String {
@@ -172,14 +171,10 @@ class ResourcePackGeneratorTest {
             assertEquals(0xFEFFFFFB.toInt(), glowImg.getRGB(0, 0))
             assertEquals(0xFEFFFFFB.toInt(), glowImg.getRGB(8, 8))
 
-            // Custom registered font, model, and texture
-            val fontJson = readText("assets/demo/font/ui.json")
-            assertTrue(fontJson.contains("\"type\": \"ttf\""))
-            assertTrue(fontJson.contains("demo:ui.ttf"))
-            assertNotNull(zip.getEntry("assets/demo/font/ui.ttf"))
-            assertNotNull(zip.getEntry("assets/demo/models/item/sword_blade.json"))
-            assertTrue(readText("assets/demo/items/sword_blade.json").contains("demo:item/sword_blade"))
+            // Custom registered texture and auto-generated model/item definition
             assertNotNull(zip.getEntry("assets/demo/textures/gui/badge.png"))
+            assertTrue(readText("assets/demo/models/item/gui/badge.json").contains("demo:gui/badge"))
+            assertTrue(readText("assets/demo/items/gui/badge.json").contains("demo:item/gui/badge"))
         }
     }
 
@@ -206,5 +201,88 @@ class ResourcePackGeneratorTest {
         )
         assertEquals("{\"pack\":{}}", loaded["pack.mcmeta"]!!.toString(StandardCharsets.UTF_8))
         assertEquals("// item vsh", loaded["assets/minecraft/shaders/core/item.vsh"]!!.toString(StandardCharsets.UTF_8))
+    }
+
+    @Test
+    fun `registers in-memory code-only textures with and without auto item model`(@TempDir tempDir: Path) {
+        val registry = VeliaResourceRegistry()
+
+        // Pure in-memory textures with zero disk input files
+        val img = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB).apply {
+            setRGB(0, 0, Color(0x22, 0xCC, 0xFF, 0xFF).rgb)
+        }
+        registry.registerTexture(TextureAsset.ofImage(Key.key("ext", "ui/logo"), img))
+        registry.registerTexture(TextureAsset.raw(Key.key("ext", "ui/raw_tex"), AssetSource.ofBytes(byteArrayOf(1, 2, 3, 4))))
+
+        val outZip = tempDir.resolve("in-memory-pack.zip")
+        val info = ResourcePackGenerator.generateZip(registry, outZip)
+        assertTrue(info.entryCount() > 0)
+
+        ZipFile(outZip.toFile()).use { zip ->
+            fun readText(entry: String): String {
+                val ze = zip.getEntry(entry)
+                assertNotNull(ze, "Missing zip entry: $entry")
+                return zip.getInputStream(ze).readAllBytes().toString(StandardCharsets.UTF_8)
+            }
+
+            // Auto-generated quad model + item def for TextureAsset.ofImage
+            val logoPng = zip.getInputStream(zip.getEntry("assets/ext/textures/ui/logo.png")).readAllBytes()
+            val decodedLogo = ImageIO.read(ByteArrayInputStream(logoPng))
+            assertEquals(4, decodedLogo.width)
+            assertTrue(readText("assets/ext/models/item/ui/logo.json").contains("ext:ui/logo"))
+            assertTrue(readText("assets/ext/items/ui/logo.json").contains("minecraft:custom_model_data"))
+
+            // Raw texture skips model/item generation
+            assertNotNull(zip.getEntry("assets/ext/textures/ui/raw_tex.png"))
+            assertNull(zip.getEntry("assets/ext/models/item/ui/raw_tex.json"))
+            assertNull(zip.getEntry("assets/ext/items/ui/raw_tex.json"))
+        }
+    }
+
+    @Test
+    fun `unreadable asset source fails loudly during pack generation`(@TempDir tempDir: Path) {
+        val registry = VeliaResourceRegistry()
+        registry.registerTexture(TextureAsset.of(Key.key("broken", "missing"), AssetSource { throw IOException("missing bytes") }))
+
+        val outZip = tempDir.resolve("broken-pack.zip")
+        val ex = assertThrows(IllegalStateException::class.java) {
+            ResourcePackGenerator.generateZip(registry, outZip)
+        }
+        assertTrue(ex.message!!.contains("broken:missing"))
+        assertFalse(Files.exists(outZip))
+    }
+
+    @Test
+    fun `resource pack manager tracks dirty state, notifies listeners, and detects sha1 changes`(@TempDir tempDir: Path) {
+        val registry = VeliaResourceRegistry()
+        val manager = VeliaResourcePackManager(registry, tempDir.resolve("managed-pack.zip"))
+
+        assertNull(manager.currentPack())
+        assertTrue(manager.isDirty())
+
+        val notifications = AtomicInteger(0)
+        val listenerSub = manager.onPackBuilt { _ -> notifications.incrementAndGet() }
+
+        val first = manager.rebuild()
+        assertFalse(manager.isDirty())
+        assertEquals(first, manager.currentPack())
+        assertEquals(1, notifications.get())
+
+        val iconKey = Key.key("plug", "ui/icon")
+        registry.registerTexture(TextureAsset.ofBytes(iconKey, byteArrayOf(1, 2, 3, 4)))
+        assertTrue(manager.isDirty())
+
+        val second = manager.rebuild()
+        assertFalse(manager.isDirty())
+        assertEquals(2, notifications.get())
+        assertNotEquals(first.sha1Hex(), second.sha1Hex())
+
+        listenerSub.dispose()
+        assertTrue(registry.unregisterTexture(iconKey))
+        assertFalse(registry.unregisterTexture(iconKey))
+        assertTrue(manager.isDirty())
+        val third = manager.rebuild()
+        assertEquals(2, notifications.get())
+        assertEquals(first.sha1Hex(), third.sha1Hex())
     }
 }

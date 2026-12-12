@@ -8,7 +8,6 @@ import io.github.bindglam.velia.event.UiEventHandler;
 import io.github.bindglam.velia.geometry.Insets;
 import io.github.bindglam.velia.geometry.Rgba;
 import io.github.bindglam.velia.geometry.Transform2D;
-import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -205,10 +204,6 @@ public final class Modifier {
 
     public @NotNull Modifier transform(@NotNull Transform2D transform) {
         return style(Style.builder().transform(transform).build());
-    }
-
-    public @NotNull Modifier font(@NotNull Key font) {
-        return style(Style.builder().font(font).build());
     }
 
     public @NotNull Modifier fontSize(float fontSize) {

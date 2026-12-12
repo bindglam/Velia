@@ -1,14 +1,11 @@
 package io.github.bindglam.velia.render
 
-import io.github.bindglam.velia.engine.AwtTextMetricsProvider
+import io.github.bindglam.velia.engine.DefaultTextMetricsProvider
 import io.github.bindglam.velia.layout.TextMetricsProvider
-import io.github.bindglam.velia.resource.ResourceRegistry
 import io.github.bindglam.velia.runtime.UiSession
 
-class NoopRenderBackend(
-    resourceRegistry: ResourceRegistry? = null,
-) : RenderBackend {
-    private val metrics = AwtTextMetricsProvider(resourceRegistry)
+class NoopRenderBackend : RenderBackend {
+    private val metrics = DefaultTextMetricsProvider()
 
     override fun mount(session: UiSession) {
         // Phase 3 will spawn camera/display entities & enable post_effect shader

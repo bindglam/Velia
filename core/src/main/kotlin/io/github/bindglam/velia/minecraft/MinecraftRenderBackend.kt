@@ -1,6 +1,6 @@
 package io.github.bindglam.velia.minecraft
 
-import io.github.bindglam.velia.engine.AwtTextMetricsProvider
+import io.github.bindglam.velia.engine.DefaultTextMetricsProvider
 import io.github.bindglam.velia.engine.Painter
 import io.github.bindglam.velia.geometry.Rect
 import io.github.bindglam.velia.geometry.Rgba
@@ -9,7 +9,6 @@ import io.github.bindglam.velia.layout.Viewport
 import io.github.bindglam.velia.render.RenderBackend
 import io.github.bindglam.velia.render.RenderFrame
 import io.github.bindglam.velia.render.RenderPrimitive
-import io.github.bindglam.velia.resource.ResourceRegistry
 import io.github.bindglam.velia.runtime.UiSession
 import io.github.bindglam.velia.style.Border
 import io.github.bindglam.velia.style.CornerRadius
@@ -37,12 +36,11 @@ import kotlin.math.roundToInt
 
 class MinecraftRenderBackend(
     private val plugin: Plugin,
-    resourceRegistry: ResourceRegistry? = null,
     private val cameraBridge: CameraBridge = CameraBridge(plugin.logger),
     private val rotationTracker: PointerRotationTracker? = null,
 ) : RenderBackend {
 
-    private val metrics = AwtTextMetricsProvider(resourceRegistry)
+    private val metrics = DefaultTextMetricsProvider()
     private val states = ConcurrentHashMap<UUID, VisualState>()
 
     private data class ClippedPrimitive(
@@ -413,7 +411,7 @@ class MinecraftRenderBackend(
 
                 val entity = ensureItemDisplay(state, player, id)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
-                entity.setItemStack(CarrierItemFactory.createModelItem(null, prim.texture()))
+                entity.setItemStack(CarrierItemFactory.createTextureItem(prim.texture(), prim.tint()))
                 entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
             }
 

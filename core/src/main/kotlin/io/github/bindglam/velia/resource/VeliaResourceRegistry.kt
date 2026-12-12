@@ -1,34 +1,40 @@
 package io.github.bindglam.velia.resource
 
+import io.github.bindglam.velia.reactive.Disposable
 import net.kyori.adventure.key.Key
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 class VeliaResourceRegistry : ResourceRegistry {
-    private val fontsMap = ConcurrentHashMap<Key, FontAsset>()
-    private val modelsMap = ConcurrentHashMap<Key, ModelAsset>()
+
     private val texturesMap = ConcurrentHashMap<Key, TextureAsset>()
-
-    override fun registerFont(font: FontAsset) {
-        fontsMap[font.key()] = font
-    }
-
-    override fun registerModel(model: ModelAsset) {
-        modelsMap[model.key()] = model
-    }
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     override fun registerTexture(texture: TextureAsset) {
         texturesMap[texture.key()] = texture
+        notifyChanged()
     }
 
-    override fun font(key: Key): FontAsset? = fontsMap[key]
-
-    override fun model(key: Key): ModelAsset? = modelsMap[key]
+    override fun unregisterTexture(key: Key): Boolean {
+        val removed = texturesMap.remove(key) != null
+        if (removed) {
+            notifyChanged()
+        }
+        return removed
+    }
 
     override fun texture(key: Key): TextureAsset? = texturesMap[key]
 
-    override fun fonts(): Collection<FontAsset> = fontsMap.values.toList()
-
-    override fun models(): Collection<ModelAsset> = modelsMap.values.toList()
-
     override fun textures(): Collection<TextureAsset> = texturesMap.values.toList()
+
+    internal fun addChangeListener(listener: () -> Unit): Disposable {
+        listeners.add(listener)
+        return Disposable { listeners.remove(listener) }
+    }
+
+    private fun notifyChanged() {
+        for (listener in listeners) {
+            listener()
+        }
+    }
 }

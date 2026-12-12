@@ -15,7 +15,7 @@ import java.lang.reflect.Proxy
 import java.util.UUID
 
 class HeadlessRenderBackend : RenderBackend {
-    private val metrics = AwtTextMetricsProvider()
+    private val metrics = DefaultTextMetricsProvider()
     val frames = mutableListOf<RenderFrame>()
     var mountCount = 0
     var unmountCount = 0

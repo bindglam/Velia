@@ -3,7 +3,6 @@ package io.github.bindglam.velia.style;
 import io.github.bindglam.velia.geometry.Insets;
 import io.github.bindglam.velia.geometry.Rgba;
 import io.github.bindglam.velia.geometry.Transform2D;
-import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -42,7 +41,6 @@ public final class Style {
     private final @Nullable Float opacity;
     private final @Nullable Transform2D transform;
 
-    private final @Nullable Key font;
     private final @Nullable Float fontSize;
     private final @Nullable Float lineHeight;
     private final @Nullable Rgba textColor;
@@ -77,7 +75,6 @@ public final class Style {
         this.shadow = b.shadow;
         this.opacity = b.opacity;
         this.transform = b.transform;
-        this.font = b.font;
         this.fontSize = b.fontSize;
         this.lineHeight = b.lineHeight;
         this.textColor = b.textColor;
@@ -151,7 +148,6 @@ public final class Style {
     public @Nullable Shadow shadow() { return shadow; }
     public @Nullable Float opacity() { return opacity; }
     public @Nullable Transform2D transform() { return transform; }
-    public @Nullable Key font() { return font; }
     public @Nullable Float fontSize() { return fontSize; }
     public @Nullable Float lineHeight() { return lineHeight; }
     public @Nullable Rgba textColor() { return textColor; }
@@ -186,7 +182,6 @@ public final class Style {
         private @Nullable Shadow shadow;
         private @Nullable Float opacity;
         private @Nullable Transform2D transform;
-        private @Nullable Key font;
         private @Nullable Float fontSize;
         private @Nullable Float lineHeight;
         private @Nullable Rgba textColor;
@@ -223,7 +218,6 @@ public final class Style {
             this.shadow = s.shadow;
             this.opacity = s.opacity;
             this.transform = s.transform;
-            this.font = s.font;
             this.fontSize = s.fontSize;
             this.lineHeight = s.lineHeight;
             this.textColor = s.textColor;
@@ -259,7 +253,6 @@ public final class Style {
             if (o.shadow != null) this.shadow = o.shadow;
             if (o.opacity != null) this.opacity = o.opacity;
             if (o.transform != null) this.transform = o.transform;
-            if (o.font != null) this.font = o.font;
             if (o.fontSize != null) this.fontSize = o.fontSize;
             if (o.lineHeight != null) this.lineHeight = o.lineHeight;
             if (o.textColor != null) this.textColor = o.textColor;
@@ -295,7 +288,6 @@ public final class Style {
         public @NotNull Builder shadow(@Nullable Shadow shadow) { this.shadow = shadow; return this; }
         public @NotNull Builder opacity(@Nullable Float opacity) { this.opacity = opacity; return this; }
         public @NotNull Builder transform(@Nullable Transform2D transform) { this.transform = transform; return this; }
-        public @NotNull Builder font(@Nullable Key font) { this.font = font; return this; }
         public @NotNull Builder fontSize(@Nullable Float fontSize) { this.fontSize = fontSize; return this; }
         public @NotNull Builder lineHeight(@Nullable Float lineHeight) { this.lineHeight = lineHeight; return this; }
         public @NotNull Builder textColor(@Nullable Rgba textColor) { this.textColor = textColor; return this; }

@@ -135,11 +135,10 @@ class LayoutEngine {
 
             is Text -> {
                 val theme = node.theme()
-                val font = style.font() ?: theme.defaultFont()
                 val fontSize = style.fontSize() ?: theme.defaultFontSize()
                 val lineHeight = style.lineHeight() ?: (fontSize * 1.25f)
                 val maxTextWidth = if (element.wrap()) contentConstraints.maxWidth() else Float.POSITIVE_INFINITY
-                val measurement = textMetrics.measure(element.content(), font, fontSize, lineHeight, maxTextWidth)
+                val measurement = textMetrics.measure(element.content(), fontSize, lineHeight, maxTextWidth)
                 node.contentSize = measurement.size()
                 val totalW = measurement.size().width() + contentInset.horizontal()
                 val totalH = measurement.size().height() + contentInset.vertical()

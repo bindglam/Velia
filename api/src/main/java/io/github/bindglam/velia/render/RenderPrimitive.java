@@ -78,7 +78,6 @@ public sealed interface RenderPrimitive permits
             @NotNull String nodeId,
             @NotNull Rect bounds,
             @NotNull net.kyori.adventure.text.Component content,
-            @NotNull Key font,
             float fontSize,
             float lineHeight,
             @NotNull Rgba color,
@@ -90,7 +89,6 @@ public sealed interface RenderPrimitive permits
             Objects.requireNonNull(nodeId, "nodeId");
             Objects.requireNonNull(bounds, "bounds");
             Objects.requireNonNull(content, "content");
-            Objects.requireNonNull(font, "font");
             Objects.requireNonNull(color, "color");
             Objects.requireNonNull(align, "align");
         }

@@ -112,6 +112,20 @@ object CarrierItemFactory {
         return stack
     }
 
+    fun createTextureItem(textureKey: Key, tint: Rgba?): ItemStack {
+        val stack = ItemStack.of(Material.PAPER)
+        stack.setData(DataComponentTypes.ITEM_MODEL, textureKey)
+        if (tint != null) {
+            stack.setData(
+                DataComponentTypes.CUSTOM_MODEL_DATA,
+                CustomModelData.customModelData()
+                    .addColor(Color.fromRGB(tint.toRgb24()))
+                    .build(),
+            )
+        }
+        return stack
+    }
+
     fun createCursorItem(modelKey: Key?): ItemStack {
         val stack = ItemStack.of(Material.PAPER)
         stack.setData(DataComponentTypes.ITEM_MODEL, modelKey ?: DEFAULT_CURSOR_MODEL_KEY)

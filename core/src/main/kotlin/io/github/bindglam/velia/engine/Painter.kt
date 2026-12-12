@@ -206,7 +206,6 @@ class Painter {
         when (elem) {
             is Text -> {
                 val theme = node.theme()
-                val font = style.font() ?: theme.defaultFont()
                 val fontSize = style.fontSize() ?: theme.defaultFontSize()
                 val lineHeight = style.lineHeight() ?: (fontSize * 1.25f)
                 val color = style.textColor() ?: theme.textPrimary()
@@ -216,7 +215,6 @@ class Painter {
                         node.nodeId,
                         bounds,
                         elem.content(),
-                        font,
                         fontSize,
                         lineHeight,
                         color,

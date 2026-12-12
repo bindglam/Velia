@@ -2,13 +2,11 @@ package io.github.bindglam.velia.style;
 
 import io.github.bindglam.velia.geometry.Rgba;
 import io.github.bindglam.velia.reactive.ContextKey;
-import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
 
 public record Theme(
-        @NotNull Key defaultFont,
         float defaultFontSize,
         @NotNull Rgba surfaceColor,
         @NotNull Rgba surfaceHoverColor,
@@ -23,7 +21,6 @@ public record Theme(
     public static final ContextKey<Theme> CONTEXT_KEY = ContextKey.of("velia:theme", DEFAULT);
 
     public Theme {
-        Objects.requireNonNull(defaultFont, "defaultFont");
         if (!Float.isFinite(defaultFontSize) || defaultFontSize <= 0f) {
             throw new IllegalArgumentException("defaultFontSize must be finite and > 0: " + defaultFontSize);
         }
@@ -42,7 +39,6 @@ public record Theme(
     }
 
     public static final class Builder {
-        private Key defaultFont = Key.key("minecraft", "default");
         private float defaultFontSize = 14f;
         private Rgba surfaceColor = Rgba.hex(0x16213E, 0.85f);
         private Rgba surfaceHoverColor = Rgba.hex(0x23355E, 0.92f);
@@ -55,7 +51,6 @@ public record Theme(
 
         private Builder() {}
 
-        public @NotNull Builder defaultFont(@NotNull Key defaultFont) { this.defaultFont = defaultFont; return this; }
         public @NotNull Builder defaultFontSize(float defaultFontSize) { this.defaultFontSize = defaultFontSize; return this; }
         public @NotNull Builder surfaceColor(@NotNull Rgba surfaceColor) { this.surfaceColor = surfaceColor; return this; }
         public @NotNull Builder surfaceHoverColor(@NotNull Rgba surfaceHoverColor) { this.surfaceHoverColor = surfaceHoverColor; return this; }
@@ -68,7 +63,6 @@ public record Theme(
 
         public @NotNull Theme build() {
             return new Theme(
-                    defaultFont,
                     defaultFontSize,
                     surfaceColor,
                     surfaceHoverColor,

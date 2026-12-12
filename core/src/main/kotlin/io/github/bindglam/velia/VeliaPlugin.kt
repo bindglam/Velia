@@ -8,8 +8,10 @@ import io.github.bindglam.velia.minecraft.MinecraftInputListener
 import io.github.bindglam.velia.minecraft.MinecraftRenderBackend
 import io.github.bindglam.velia.minecraft.PointerRotationTracker
 import io.github.bindglam.velia.reactive.Disposable
-import io.github.bindglam.velia.resource.ResourcePackGenerator
+import io.github.bindglam.velia.resource.ResourcePackInfo
+import io.github.bindglam.velia.resource.ResourcePackManager
 import io.github.bindglam.velia.resource.ResourceRegistry
+import io.github.bindglam.velia.resource.VeliaResourcePackManager
 import io.github.bindglam.velia.resource.VeliaResourceRegistry
 import io.github.bindglam.velia.runtime.SessionScheduler
 import io.github.bindglam.velia.runtime.UiManager
@@ -25,13 +27,14 @@ import java.nio.file.Path
 
 class VeliaPlugin : Velia, JavaPlugin() {
     private val resourceRegistry = VeliaResourceRegistry()
+    private lateinit var resourcePackManager: VeliaResourcePackManager
     private lateinit var renderBackend: MinecraftRenderBackend
     private lateinit var uiManager: VeliaUiManager
     private lateinit var inputListener: MinecraftInputListener
 
     override fun onEnable() {
         val rotationTracker = PointerRotationTracker()
-        renderBackend = MinecraftRenderBackend(this, resourceRegistry, rotationTracker = rotationTracker)
+        renderBackend = MinecraftRenderBackend(this, rotationTracker = rotationTracker)
         uiManager = VeliaUiManager(
             backend = renderBackend,
             scheduler = SessionScheduler { player, task ->
@@ -55,11 +58,21 @@ class VeliaPlugin : Velia, JavaPlugin() {
         server.pluginManager.registerEvents(VeliaSessionListener(uiManager), this)
         server.pluginManager.registerEvents(inputListener, this)
 
-        val pack = generateResourcePack()
-        logger.info("Generated Velia resource pack at ${pack.zipPath} (${pack.entryCount} entries, sha1=${pack.sha1Hex})")
-
+        resourcePackManager = VeliaResourcePackManager(resourceRegistry, resourcePackPath())
         registerCommands()
         VeliaProvider.register(this)
+
+        server.globalRegionScheduler.run(this) { _ ->
+            if (resourcePackManager.currentPack() == null || resourcePackManager.isDirty()) {
+                try {
+                    val pack = resourcePackManager.rebuild()
+                    logger.info("Generated Velia resource pack at ${pack.zipPath()} (${pack.entryCount()} entries, sha1=${pack.sha1Hex()})")
+                } catch (e: Throwable) {
+                    logger.severe("Failed to build Velia resource pack: ${e.message}")
+                    e.printStackTrace()
+                }
+            }
+        }
     }
 
     override fun onDisable() {
@@ -73,10 +86,12 @@ class VeliaPlugin : Velia, JavaPlugin() {
 
     override fun resources(): ResourceRegistry = resourceRegistry
 
+    override fun packs(): ResourcePackManager = resourcePackManager
+
     fun resourcePackPath(): Path = dataFolder.toPath().resolve("pack.zip")
 
-    fun generateResourcePack(): ResourcePackGenerator.GeneratedPack {
-        return ResourcePackGenerator.generateZip(resourceRegistry, resourcePackPath())
+    fun generateResourcePack(): ResourcePackInfo {
+        return resourcePackManager.rebuild()
     }
 
     private fun registerCommands() {
@@ -172,7 +187,7 @@ class VeliaPlugin : Velia, JavaPlugin() {
                             val pack = generateResourcePack()
                             ctx.source.sender.sendMessage(
                                 Component.text(
-                                    "Built resource pack: ${pack.zipPath} (${pack.entryCount} entries, sha1=${pack.sha1Hex})",
+                                    "Built resource pack: ${pack.zipPath()} (${pack.entryCount()} entries, sha1=${pack.sha1Hex()})",
                                     NamedTextColor.GREEN,
                                 ),
                             )
