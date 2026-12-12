@@ -1,0 +1,91 @@
+# Velia — Agent Guide
+
+Velia is a declarative core-shader UI framework for **Paper 26.4+** (with **Folia** support) built on Java 25 and Kotlin 2.5.0.
+All responses and code decisions must be grounded strictly in observed files, symbols, and command outputs.
+
+---
+
+## 1. Module Architecture & Boundaries
+
+| Module | Language / Role | Key Rules |
+|---|---|---|
+| `:api` | Java 25 public framework API | Must remain dependency-free from `:core`. All public UI elements (`Element`), styles (`Modifier`, `Style`, `Theme`), reactivity (`State`), events, and resource contracts (`AssetSource`, `TextureAsset`, `ResourceRegistry`, `ResourcePackManager`) live here. |
+| `:core` | Kotlin runtime, layout engine, Minecraft backend, pack generator | Implements `:api`. Exports `HeadlessHarness` and `HeadlessRenderBackend` via `java-test-fixtures` (`core/src/testFixtures/kotlin/...`). Must NOT contain demo code or demo commands. |
+| `:demo` | Standalone Paper plugin (`Velia-Demo`, `/veliademo`) | Depends on `compileOnly(project(":api"))` at runtime (`paperPluginYaml` requires `Velia` loaded `BEFORE` with `joinClasspath = true`). Tests use `testImplementation(testFixtures(project(":core")))`. Never depend on `:core` in `:demo` main sources. |
+| `:` (root) | Packaging & `runServer` harness | Shadows `:core` and `:api` into `build/libs/Velia-<version>.jar` with Kotlin relocated to `io.github.bindglam.velia.shaded.kotlin`. |
+| `buildSrc` | Convention plugins (`standard-conventions`, `paper-conventions`) | Uses `LibsAccessor.kt` (`internal val Project.libs`) so convention scripts can use `libs.*` without colliding with subproject `libs` accessors. Excludes `**/.DS_Store` in `processResources`. |
+
+---
+
+## 2. Build, Test & Verification
+
+- **Toolchain**: Gradle 9.9.3, Java 25 toolchain, Kotlin 2.5.0 (`kotlin.code.style=official`), configuration cache + build cache enabled in `gradle.properties`.
+- **Full verification**:
+  ```bash
+  ./gradlew check --rerun-tasks --console=plain
+  ```
+  Verify both test result directories report `failures="0" errors="0" skipped="0"`:
+  - `core/build/test-results/test/*.xml` (engine, projection/codec, resource pack suites)
+  - `demo/build/test-results/test/*.xml` (`ReactorStudioDemoTest`, `ShopDemoTest`)
+- **Plugin JAR checks**:
+  - Core plugin (`build/libs/Velia-*.jar`): confirm `pack/` and `templates/` entries are present with no `.DS_Store` and no `io/github/bindglam/velia/demo/` classes.
+  - Demo plugin (`demo/build/libs/demo-*.jar`): confirm `VeliaDemoPlugin.class`, `paper-plugin.yml`, and relocated `io/github/bindglam/velia/demo/shaded/kotlin/` are present, and `:api` (`Velia.class`) is NOT bundled.
+- **Gradle Kotlin DSL pitfall**: Inside `tasks { shadowJar { ... } }`, `group` resolves to `Task.getGroup()` (`"build"`), NOT `Project.getGroup()`. Capture `val groupString = group.toString()` at top level before calling `relocate(..., "$groupString....")`.
+
+---
+
+## 3. UI & API Design Rules
+
+- **Shared `Modifier` / `Style` vs Element-Specific Properties**:
+  - Keep **cross-element** layout, visual, state, animation, and event properties on `Modifier` / `Style` (`size`, `margin`, `padding`, `absolute`, `flexGrow`, `flexShrink`, `zIndex`, `overflow`, `pointerEvents`, `background`, `border`, `rounded`, `shadow`, `opacity`, `transform`, `when`, `transition`, `selected`, `disabled`, `focusable`, event listeners).
+  - Keep **element-specific** properties on their owning `Element` records/builders:
+    - `Text`: `fontSize`, `lineHeight`, `color`, `align` (`TextAlign`)
+    - `Flex`: `direction`, `justify` (`JustifyContent`), `align` (`AlignItems`), `gap`
+    - `Box`, `Stack`: `justify` (`JustifyContent`), `align` (`AlignItems`)
+  - Do not re-add dead fields like `Style.flexDirection` or `Text`/`Container` properties onto `Modifier`.
+- **Non-Visual Wrappers**: `Element.modifier()` has a default implementation returning `Modifier.empty()`. Wrappers such as `EmptyElement`, `ContextProvider`, and `OverlayPortal` do not carry unused `Modifier` fields.
+- **Text Metrics & Fonts**: Custom font registration (`FontAsset`) and `java.awt.Font` measurements were intentionally removed. Text layout uses `DefaultTextMetricsProvider` (pure heuristic width calculation, no AWT dependency). Plugins needing custom fonts can supply them via external resource packs and Adventure `Component.font(...)`.
+
+---
+
+## 4. Resource Pack & Asset Pipeline Rules
+
+- **No Hardcoded Shaders or Templates in Code**:
+  - Bundled MC resource pack assets live as real files under `core/src/main/resources/pack/` (`pack.mcmeta` and `assets/...`).
+  - JSON generation templates live outside `pack/` under `core/src/main/resources/templates/` (`texture_model.json`, `texture_item.json`).
+  - Generated `pack.zip` root must contain `pack.mcmeta` and `assets/...` directly (strip the classpath `pack/` prefix; never write `pack/assets/...` into the ZIP).
+- **Scoped Registry**:
+  - `ResourceRegistry` is intentionally scoped to `TextureAsset` + `AssetSource` (`ofBytes`, `ofPath`, `ofResource`, `ofImage`).
+  - `ModelAsset`, `RawAsset`, `registerDirectory`, and `registerPackResources` were intentionally removed; 3D models and server-wide pack merging are delegated to external resource packs or plugins (e.g., ItemsAdder/Nexo).
+  - External plugins register UI textures with `TextureAsset` (`generateItemModel = true` by default so `Image.of(key)`, `CursorConfig.modelKey`, and flat `ModelPart` work out of the box; `TextureAsset.raw(...)` omits model/item JSON generation).
+- **Build Lifecycle**:
+  - `VeliaPlugin.onEnable()` calls `VeliaProvider.register(this)` **before** scheduling the initial pack build on `server.globalRegionScheduler.run(this)` so dependent plugins can register textures during their own `onEnable()`.
+  - Runtime rebuilds and build status/listeners are exposed through `Velia.packs()` (`ResourcePackManager` / `VeliaResourcePackManager`).
+  - `ResourcePackGenerator.generateZip` must fail loudly (`IllegalStateException`) if any registered `AssetSource` fails to read, and write atomically via a `.tmp` sibling file.
+- **Safe JAR Resource Loading**:
+  - Never call `.use {}` on `JarURLConnection.jarFile` directly (closing it closes Paper's shared `PluginClassLoader` JAR handle). Always open `JarFile(Path.of(connection.jarFileURL.toURI()).toFile()).use { ... }`.
+  - Filter out hidden/metadata path segments starting with `.` (such as `.DS_Store`).
+
+---
+
+## 5. Minecraft 26.4 Core Shader & Runtime Invariants
+
+- **RenderPearl GLSL 330**:
+  - MC 26.4 compiles core shaders to SPIR-V (`GlslCompiler.compileToSpv`). Use `#version 330`, `#extension GL_ARB_separate_shader_objects : require`, `#include <minecraft:...>`, explicit `layout(location = N)` on all inputs/outputs, `std140` UBOs, and `#ifdef OIT_ALPHA_ONLY` / `#ifdef OIT_ACCUMULATE` phases.
+  - Keep custom core shader overrides limited to `assets/minecraft/shaders/core/item.{vsh,fsh}` and `text.{vsh,fsh}` (plus include `velia_common.glsl`) and post-effect `velia:backdrop_blur` (`velia/post_effect/backdrop_blur.json` + `velia/shaders/post/velia_blur_vignette.fsh`).
+- **Ortho Projection & Depth Budget** (`ViewportProjection.kt`, `item.vsh`, `text.vsh`):
+  - World-space entity anchoring breaks hover/aspect scaling and clips into world geometry. UI items/text encode screen-space ortho coordinates with sentinel Y (`ORTHO_SENTINEL_Y = 10000f`; `ORTHO_OUTLINE_SENTINEL_Y = 20000f` for 3D part outlines).
+  - Keep Z ordering within `ViewportProjection` constants (`ORTHO_Z_BASE = 0.20f`, `ORTHO_Z_STEP = 0.004f`, `ORTHO_Z_MODEL3D_OUTLINE = 1.75f`, `ORTHO_Z_MODEL3D = 2.50f`, `ORTHO_Z_OVERLAY_BASE = 3.20f`, `ORTHO_Z_CURSOR = 3.90f`) and Reversed-Z mapping (`clamp(0.12 + uiPos.z * 0.21, 0.10, 0.98)`), synchronized with `velia_blur_vignette.fsh` (`depth > 0.10` under `RENDERPEARL_DEPTH_IS_ZERO_TO_ONE`).
+- **SDF Quad Rendering & Shader Encoding**:
+  - Built-in SDF textures in `core/src/main/resources/pack/assets/velia/textures/item/ui/` act as shader mode markers (`sdf_quad.png` mode `253`, `sdf_border.png` mode `252`, `sdf_glow.png` mode `251`), matched in `item.fsh` (`A ≈ 254/255`, `R,G > 0.99`).
+  - Fill/border colors pass via `CUSTOM_MODEL_DATA`; alpha and corner radius pass via `Display.Brightness` (`UV2` → `veliaLightCode`); 3D outline RGB332 colors pass via `ShaderCodec.encodeOutlineRgb332`.
+- **Camera & Input Handling**:
+  - Lock view cleanly using `cameraAnchor` (`CameraBridge`) + `seatAnchor` (`TextDisplay` passenger), poll rotation deltas via `PointerRotationTracker`, and detect drag hold/release using the temporary `velia:ui/carrier` (`CONSUMABLE`) held item while restoring `savedHeldItem` on `unmount`.
+  - Keep scheduling Folia-compatible (`player.scheduler.runAtFixedRate`, `server.globalRegionScheduler`).
+
+---
+
+## 6. Git Conventions
+
+- Use concise Conventional Commit messages (`feat:`, `refactor:`, `fix:`, `chore:`).
+- Do **not** run `git push` unless explicitly requested by the user.
