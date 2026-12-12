@@ -20,7 +20,7 @@ object ViewportProjection {
     const val ORTHO_SENTINEL_Y: Float = 10000f
     const val ORTHO_OUTLINE_SENTINEL_Y: Float = 20000f
     const val ORTHO_Z_BASE: Float = 0.20f
-    const val ORTHO_Z_STEP: Float = 0.012f
+    const val ORTHO_Z_STEP: Float = 0.004f
     const val ORTHO_Z_MODEL3D_OUTLINE: Float = 1.75f
     const val ORTHO_Z_MODEL3D: Float = 2.50f
     const val ORTHO_Z_OVERLAY_BASE: Float = 3.20f

@@ -150,6 +150,8 @@ class ShaderCodecAndProjectionTest {
         val overlayZ = ViewportProjection.orthoZFor(zOrder = 501, overlayZBase = 500)
         val cursorZ = ViewportProjection.ORTHO_Z_CURSOR
         assertTrue(mainZ < outlineZ && outlineZ < modelZ && modelZ < overlayZ && overlayZ < cursorZ)
+        assertTrue(ViewportProjection.orthoZFor(zOrder = 300, overlayZBase = 500) < outlineZ)
+        assertTrue(ViewportProjection.orthoZFor(zOrder = 600, overlayZBase = 500) < cursorZ)
 
         val horiz = ViewportProjection.orthoLineGeometry(
             viewport = viewport,
