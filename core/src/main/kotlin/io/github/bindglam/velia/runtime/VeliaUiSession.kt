@@ -24,6 +24,8 @@ import io.github.bindglam.velia.style.Theme
 import io.github.bindglam.velia.ui.ViewElement
 import org.bukkit.entity.Player
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
 class VeliaUiSession(
@@ -31,10 +33,27 @@ class VeliaUiSession(
     private val app: UiApp,
     private val backend: RenderBackend,
     private val onClosed: (VeliaUiSession) -> Unit,
+    private val syncExecutor: SessionSyncExecutor = SessionSyncExecutor.INLINE,
+    private val actorExecutor: Executor = Executor { it.run() },
 ) : UiSession, OverlayHost {
+
+    private enum class ActionKind {
+        INPUT,
+        TICK,
+    }
+
+    private class QueuedAction(
+        val kind: ActionKind,
+        val task: () -> Unit,
+    )
 
     private val id: UUID = UUID.randomUUID()
     private val open = AtomicBoolean(true)
+    private val stateLock = Any()
+    private val actionQueue = ConcurrentLinkedQueue<QueuedAction>()
+    private val drainScheduled = AtomicBoolean(false)
+    private val tickQueued = AtomicBoolean(false)
+
     private var mounted: Boolean = false
     private var taskDisposable: Disposable = Disposable.NOOP
 
@@ -55,8 +74,8 @@ class VeliaUiSession(
     private var backdropProgress: Float = 0f
     private var frameCounter: Long = 0L
     private var lastCommittedCursor: Vec2 = app.cursor().initialPosition()
-    private var rebuildRequested: Boolean = false
-    private var overlaysDirty: Boolean = false
+    private val rebuildRequested = AtomicBoolean(false)
+    private val overlaysDirty = AtomicBoolean(false)
 
     var lastFrame: RenderFrame? = null
         private set
@@ -66,120 +85,202 @@ class VeliaUiSession(
     }
 
     fun mount() {
-        check(!mounted) { "Session already mounted" }
-        mounted = true
+        synchronized(stateLock) {
+            check(!mounted) { "Session already mounted" }
+            mounted = true
 
-        val rootElement = ViewElement("__root__", Modifier.empty(), app.root())
-        rootNode = reconciler.reconcile(null, rootElement, null, baseContext)
-        reconcileOverlays()
+            val rootElement = ViewElement("__root__", Modifier.empty(), app.root())
+            rootNode = reconciler.reconcile(null, rootElement, null, baseContext)
+            reconcileOverlays()
 
-        keyBounds = layoutEngine.layout(rootNode, overlayNodes(), app.viewport(), backend.textMetrics())
-        backdropProgress = if (app.backdrop().enabled() && app.backdrop().fadeTicks() == 0) 1f else 0f
+            keyBounds = layoutEngine.layout(rootNode, overlayNodes(), app.viewport(), backend.textMetrics())
+            backdropProgress = if (app.backdrop().enabled() && app.backdrop().fadeTicks() == 0) 1f else 0f
 
-        val initialFrame = painter.paint(frameCounter, this, rootNode, overlayNodes(), keyBounds, backdropProgress)
-        lastFrame = initialFrame
-        lastCommittedCursor = eventDispatcher.cursorPosition
+            val initialFrame = painter.paint(frameCounter, this, rootNode, overlayNodes(), keyBounds, backdropProgress)
+            lastFrame = initialFrame
+            lastCommittedCursor = eventDispatcher.cursorPosition
 
-        backend.mount(this)
-        backend.commit(this, initialFrame)
-        app.onOpen().accept(this)
+            backend.mount(this)
+            backend.commit(this, initialFrame)
+            app.onOpen().accept(this)
 
-        // Flush any state mutations triggered inside onOpen immediately
-        if (open.get() && (rebuildRequested || overlaysDirty || hasDirtyTree(rootNode))) {
-            flushFrame()
+            // Flush any state mutations triggered inside onOpen immediately
+            if (open.get() && (rebuildRequested.get() || overlaysDirty.get() || hasDirtyTree(rootNode))) {
+                flushFrame(advanceAnimations = true)
+            }
+        }
+    }
+
+    fun enqueueInput(action: () -> Unit) {
+        if (!open.get()) return
+        actionQueue.add(QueuedAction(ActionKind.INPUT, action))
+        scheduleDrain()
+    }
+
+    fun enqueueTick() {
+        if (!open.get()) return
+        if (!tickQueued.compareAndSet(false, true)) return
+        actionQueue.add(
+            QueuedAction(ActionKind.TICK) {
+                tickQueued.set(false)
+                tick()
+            },
+        )
+        scheduleDrain()
+    }
+
+    private fun scheduleDrain() {
+        if (!open.get()) return
+        if (drainScheduled.compareAndSet(false, true)) {
+            actorExecutor.execute { drainQueue() }
+        }
+    }
+
+    private fun drainQueue() {
+        try {
+            var processed = 0
+            var ranInput = false
+            while (processed < MAX_DRAIN_BATCH && open.get()) {
+                val action = actionQueue.poll() ?: break
+                processed++
+                when (action.kind) {
+                    ActionKind.INPUT -> {
+                        synchronized(stateLock) {
+                            if (open.get() && mounted) {
+                                action.task()
+                                ranInput = true
+                            }
+                        }
+                    }
+
+                    ActionKind.TICK -> {
+                        ranInput = false
+                        action.task()
+                    }
+                }
+            }
+            if (ranInput && open.get()) {
+                synchronized(stateLock) {
+                    if (open.get() && mounted) {
+                        flushFrame(advanceAnimations = false)
+                    }
+                }
+            }
+        } finally {
+            drainScheduled.set(false)
+            if (open.get() && actionQueue.isNotEmpty() && drainScheduled.compareAndSet(false, true)) {
+                actorExecutor.execute { drainQueue() }
+            }
         }
     }
 
     fun tick() {
-        if (!open.get() || !mounted) return
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
 
-        app.onTick().accept(this)
-        if (!open.get()) return
+            app.onTick().accept(this)
+            if (!open.get()) return
 
-        eventDispatcher.refreshModelPartHover(rootNode, overlayNodes())
-        flushFrame()
+            eventDispatcher.refreshModelPartHover(rootNode, overlayNodes())
+            flushFrame(advanceAnimations = true)
+        }
     }
 
-    fun flushFrame() {
-        if (!open.get() || !mounted) return
+    fun flushFrame(advanceAnimations: Boolean = true) {
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
 
-        var needsLayout = false
-        var needsPaint = false
+            var needsLayout = false
+            var needsPaint = false
 
-        if (rebuildRequested || hasDirtyFlag(rootNode, DirtyFlags.RECONCILE)) {
-            rebuildRequested = false
-            rootNode = reconciler.reconcile(rootNode, rootNode.element, null, baseContext)
-            needsLayout = true
-            needsPaint = true
-        }
+            if (rebuildRequested.compareAndSet(true, false) || hasDirtyFlag(rootNode, DirtyFlags.RECONCILE)) {
+                rootNode = reconciler.reconcile(rootNode, rootNode.element, null, baseContext)
+                needsLayout = true
+                needsPaint = true
+            }
 
-        if (overlaysDirty) {
-            overlaysDirty = false
-            reconcileOverlays()
-            needsLayout = true
-            needsPaint = true
-        }
+            if (overlaysDirty.compareAndSet(true, false)) {
+                reconcileOverlays()
+                needsLayout = true
+                needsPaint = true
+            }
 
-        if (needsLayout || hasDirtyFlag(rootNode, DirtyFlags.LAYOUT) || overlayNodes().any { hasDirtyFlag(it, DirtyFlags.LAYOUT) }) {
-            keyBounds = layoutEngine.layout(rootNode, overlayNodes(), app.viewport(), backend.textMetrics())
-            needsPaint = true
-        }
+            if (needsLayout || hasDirtyFlag(rootNode, DirtyFlags.LAYOUT) || overlayNodes().any { hasDirtyFlag(it, DirtyFlags.LAYOUT) }) {
+                keyBounds = layoutEngine.layout(rootNode, overlayNodes(), app.viewport(), backend.textMetrics())
+                needsPaint = true
+            }
 
-        val animResult = animationEngine.tick(rootNode, overlayNodes(), app.backdrop(), backdropProgress)
-        if (animResult.anyAnimated) {
-            backdropProgress = animResult.backdropProgress
-            needsPaint = true
-        }
+            if (advanceAnimations) {
+                val animResult = animationEngine.tick(rootNode, overlayNodes(), app.backdrop(), backdropProgress)
+                if (animResult.anyAnimated) {
+                    backdropProgress = animResult.backdropProgress
+                    needsPaint = true
+                }
+            }
 
-        val currentCursor = eventDispatcher.cursorPosition
-        if (currentCursor != lastCommittedCursor) {
-            lastCommittedCursor = currentCursor
-            needsPaint = true
-        }
+            val currentCursor = eventDispatcher.cursorPosition
+            if (currentCursor != lastCommittedCursor) {
+                lastCommittedCursor = currentCursor
+                needsPaint = true
+            }
 
-        if (needsPaint || hasDirtyFlag(rootNode, DirtyFlags.PAINT) || overlayNodes().any { hasDirtyFlag(it, DirtyFlags.PAINT) }) {
-            frameCounter++
-            val frame = painter.paint(frameCounter, this, rootNode, overlayNodes(), keyBounds, backdropProgress)
-            lastFrame = frame
-            backend.commit(this, frame)
+            if (needsPaint || hasDirtyFlag(rootNode, DirtyFlags.PAINT) || overlayNodes().any { hasDirtyFlag(it, DirtyFlags.PAINT) }) {
+                frameCounter++
+                val frame = painter.paint(frameCounter, this, rootNode, overlayNodes(), keyBounds, backdropProgress)
+                lastFrame = frame
+                backend.commit(this, frame)
+            }
         }
     }
 
     fun handlePointerMove(screenPos: Vec2) {
-        if (!open.get() || !mounted) return
-        val vp = app.viewport()
-        val clamped = Vec2.of(
-            screenPos.x().coerceIn(0f, vp.logicalWidth()),
-            screenPos.y().coerceIn(0f, vp.logicalHeight()),
-        )
-        eventDispatcher.handlePointerMove(clamped, rootNode, overlayNodes())
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
+            val vp = app.viewport()
+            val clamped = Vec2.of(
+                screenPos.x().coerceIn(0f, vp.logicalWidth()),
+                screenPos.y().coerceIn(0f, vp.logicalHeight()),
+            )
+            eventDispatcher.handlePointerMove(clamped, rootNode, overlayNodes())
+        }
     }
 
     fun handlePointerDelta(delta: Vec2) {
-        val sens = app.cursor().sensitivity()
-        val next = eventDispatcher.cursorPosition.add(delta.scale(sens))
-        handlePointerMove(next)
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
+            val sens = app.cursor().sensitivity()
+            val next = eventDispatcher.cursorPosition.add(delta.scale(sens))
+            handlePointerMove(next)
+        }
     }
 
     fun handlePointerDown(button: MouseButton) {
-        if (!open.get() || !mounted) return
-        eventDispatcher.handlePointerDown(button, rootNode, overlayNodes())
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
+            eventDispatcher.handlePointerDown(button, rootNode, overlayNodes())
+        }
     }
 
     fun handlePointerUp(button: MouseButton) {
-        if (!open.get() || !mounted) return
-        eventDispatcher.handlePointerUp(button, rootNode, overlayNodes())
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
+            eventDispatcher.handlePointerUp(button, rootNode, overlayNodes())
+        }
     }
 
     fun handleWheel(deltaX: Float, deltaY: Float) {
-        if (!open.get() || !mounted) return
-        eventDispatcher.handleWheel(deltaX, deltaY, rootNode, overlayNodes())
+        synchronized(stateLock) {
+            if (!open.get() || !mounted) return
+            eventDispatcher.handleWheel(deltaX, deltaY, rootNode, overlayNodes())
+        }
     }
 
     fun handleSneak() {
-        if (!open.get()) return
-        if (app.input().closeOnSneak()) {
-            close(CloseReason.SNEAK)
+        synchronized(stateLock) {
+            if (!open.get()) return
+            if (app.input().closeOnSneak()) {
+                close(CloseReason.SNEAK)
+            }
         }
     }
 
@@ -191,26 +292,34 @@ class VeliaUiSession(
 
     override fun isOpen(): Boolean = open.get()
 
-    override fun cursorPosition(): Vec2 = eventDispatcher.cursorPosition
+    override fun cursorPosition(): Vec2 = synchronized(stateLock) { eventDispatcher.cursorPosition }
 
-    override fun isDragging(): Boolean = eventDispatcher.isDragging()
+    override fun isDragging(): Boolean = synchronized(stateLock) { eventDispatcher.isDragging() }
 
-    override fun hoveredTarget(): EventTarget? = eventDispatcher.hoveredNode
+    override fun hoveredTarget(): EventTarget? = synchronized(stateLock) { eventDispatcher.hoveredNode }
 
-    override fun capturedTarget(): EventTarget? = eventDispatcher.capturedNode
+    override fun capturedTarget(): EventTarget? = synchronized(stateLock) { eventDispatcher.capturedNode }
 
-    override fun boundsOf(elementKey: String): Rect? = keyBounds[elementKey]
+    override fun boundsOf(elementKey: String): Rect? = synchronized(stateLock) { keyBounds[elementKey] }
 
     override fun setPointerCapture(target: EventTarget) {
-        eventDispatcher.setPointerCapture(target)
+        synchronized(stateLock) {
+            eventDispatcher.setPointerCapture(target)
+        }
     }
 
     override fun releasePointerCapture() {
-        eventDispatcher.releasePointerCapture()
+        synchronized(stateLock) {
+            eventDispatcher.releasePointerCapture()
+        }
     }
 
     override fun requestRebuild() {
-        rebuildRequested = true
+        rebuildRequested.set(true)
+    }
+
+    override fun runSync(action: Runnable) {
+        syncExecutor.runSync(player, action)
     }
 
     override fun close() {
@@ -223,14 +332,19 @@ class VeliaUiSession(
         taskDisposable.dispose()
         taskDisposable = Disposable.NOOP
 
-        if (mounted) {
-            reconciler.unmount(rootNode)
-            for (handle in overlays.toList()) {
-                handle.rootNode?.let { reconciler.unmount(it) }
-                handle.rootNode = null
+        synchronized(stateLock) {
+            actionQueue.clear()
+            tickQueued.set(false)
+            if (mounted) {
+                mounted = false
+                reconciler.unmount(rootNode)
+                for (handle in overlays.toList()) {
+                    handle.rootNode?.let { reconciler.unmount(it) }
+                    handle.rootNode = null
+                }
+                overlays.clear()
+                backend.unmount(this)
             }
-            overlays.clear()
-            backend.unmount(this)
         }
 
         onClosed(this)
@@ -241,20 +355,26 @@ class VeliaUiSession(
     }
 
     override fun addOverlay(handle: OverlayHandleImpl) {
-        overlays.add(handle)
-        overlaysDirty = true
+        synchronized(stateLock) {
+            overlays.add(handle)
+            overlaysDirty.set(true)
+        }
     }
 
     override fun removeOverlay(handle: OverlayHandleImpl) {
-        if (overlays.remove(handle)) {
-            handle.rootNode?.let { reconciler.unmount(it) }
-            handle.rootNode = null
-            overlaysDirty = true
+        synchronized(stateLock) {
+            if (overlays.remove(handle)) {
+                handle.rootNode?.let { reconciler.unmount(it) }
+                handle.rootNode = null
+                overlaysDirty.set(true)
+            }
         }
     }
 
     override fun onOverlayUpdated(handle: OverlayHandleImpl) {
-        overlaysDirty = true
+        synchronized(stateLock) {
+            overlaysDirty.set(true)
+        }
     }
 
     private fun reconcileOverlays() {
@@ -273,5 +393,9 @@ class VeliaUiSession(
             if (hasDirtyFlag(child, flag)) return true
         }
         return false
+    }
+
+    companion object {
+        private const val MAX_DRAIN_BATCH = 64
     }
 }

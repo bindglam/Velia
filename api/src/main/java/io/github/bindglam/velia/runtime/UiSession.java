@@ -35,6 +35,8 @@ public interface UiSession {
 
     void requestRebuild();
 
+    void runSync(@NotNull Runnable action);
+
     void close();
 
     void close(@NotNull CloseReason reason);

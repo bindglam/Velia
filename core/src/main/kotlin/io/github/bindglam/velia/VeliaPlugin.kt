@@ -1,18 +1,22 @@
 package io.github.bindglam.velia
 
+import com.github.retrooper.packetevents.PacketEvents
+import com.github.retrooper.packetevents.event.PacketListenerCommon
 import com.mojang.brigadier.Command
 import io.github.bindglam.velia.minecraft.MinecraftInputListener
 import io.github.bindglam.velia.minecraft.MinecraftRenderBackend
+import io.github.bindglam.velia.minecraft.PacketInputListener
 import io.github.bindglam.velia.minecraft.PointerRotationTracker
-import io.github.bindglam.velia.reactive.Disposable
 import io.github.bindglam.velia.resource.ResourcePackInfo
 import io.github.bindglam.velia.resource.ResourcePackManager
 import io.github.bindglam.velia.resource.ResourceRegistry
 import io.github.bindglam.velia.resource.VeliaResourcePackManager
 import io.github.bindglam.velia.resource.VeliaResourceRegistry
 import io.github.bindglam.velia.runtime.SessionScheduler
+import io.github.bindglam.velia.runtime.SessionSyncExecutor
 import io.github.bindglam.velia.runtime.UiManager
 import io.github.bindglam.velia.runtime.VeliaSessionListener
+import io.github.bindglam.velia.runtime.VeliaUiExecutor
 import io.github.bindglam.velia.runtime.VeliaUiManager
 import io.papermc.paper.command.brigadier.Commands
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
@@ -26,36 +30,57 @@ class VeliaPlugin : Velia, JavaPlugin() {
     private val resourceRegistry = VeliaResourceRegistry()
     private lateinit var resourcePackManager: VeliaResourcePackManager
     private lateinit var renderBackend: MinecraftRenderBackend
+    private lateinit var uiExecutor: VeliaUiExecutor
     private lateinit var uiManager: VeliaUiManager
     private lateinit var inputListener: MinecraftInputListener
+    private var packetInputListener: PacketInputListener? = null
+    private var packetInputRegistration: PacketListenerCommon? = null
 
     override fun onEnable() {
         val rotationTracker = PointerRotationTracker()
-        renderBackend = MinecraftRenderBackend(this, rotationTracker = rotationTracker)
+        uiExecutor = VeliaUiExecutor()
+        val syncExecutor = SessionSyncExecutor { player, action ->
+            if (!isEnabled) {
+                if (server.isOwnedByCurrentRegion(player) || server.isPrimaryThread) {
+                    action.run()
+                }
+                return@SessionSyncExecutor
+            }
+            if (server.isOwnedByCurrentRegion(player)) {
+                action.run()
+            } else {
+                player.scheduler.run(this, { _ -> action.run() }, null)
+            }
+        }
+
+        val packetApi = checkNotNull(PacketEvents.getAPI()) { "PacketEvents API is required by Velia" }
+
+        renderBackend = MinecraftRenderBackend(
+            plugin = this,
+            rotationTracker = rotationTracker,
+            onSessionMounted = { playerId, savedSlot -> packetInputListener?.beginSession(playerId, savedSlot) },
+            onSessionUnmounted = { playerId -> packetInputListener?.cleanup(playerId) },
+        )
         uiManager = VeliaUiManager(
             backend = renderBackend,
-            scheduler = SessionScheduler { player, task ->
-                val scheduled = player.scheduler.runAtFixedRate(
-                    this,
-                    { _ ->
-                        if (::inputListener.isInitialized) {
-                            inputListener.pollRotation(player)
-                        }
-                        task.run()
-                    },
-                    null,
-                    1L,
-                    1L,
-                ) ?: return@SessionScheduler Disposable.NOOP
-                Disposable { scheduled.cancel() }
+            scheduler = SessionScheduler { _, task ->
+                uiExecutor.scheduleRepeating(UI_TICK_PERIOD_MS, task)
             },
+            syncExecutor = syncExecutor,
+            actorExecutor = uiExecutor,
         )
-        inputListener = MinecraftInputListener(uiManager, rotationTracker)
+
+        val pktListener = PacketInputListener(uiManager, rotationTracker)
+        packetInputListener = pktListener
+        packetInputRegistration = packetApi.eventManager.registerListener(pktListener)
+        inputListener = MinecraftInputListener(uiManager)
 
         server.pluginManager.registerEvents(
-            VeliaSessionListener(uiManager) { session, event ->
-                renderBackend.prepareDeathClose(session, event)
-            },
+            VeliaSessionListener(
+                uiManager = uiManager,
+                onPlayerDeath = { player, event -> renderBackend.prepareDeathClose(player, event) },
+                onAfterSessionCleanup = { player -> renderBackend.flushPendingSyncCleanup(player) },
+            ),
             this,
         )
         server.pluginManager.registerEvents(inputListener, this)
@@ -78,8 +103,20 @@ class VeliaPlugin : Velia, JavaPlugin() {
     }
 
     override fun onDisable() {
+        packetInputRegistration?.let { reg ->
+            PacketEvents.getAPI()?.eventManager?.unregisterListener(reg)
+        }
+        packetInputRegistration = null
+        packetInputListener = null
+
         if (::uiManager.isInitialized) {
             uiManager.closeAll()
+        }
+        if (::renderBackend.isInitialized) {
+            renderBackend.flushAllPendingSyncCleanups()
+        }
+        if (::uiExecutor.isInitialized) {
+            uiExecutor.shutdown()
         }
         VeliaProvider.unregister()
     }
@@ -128,5 +165,9 @@ class VeliaPlugin : Velia, JavaPlugin() {
 
             event.registrar().register(root, "Velia core-shader UI commands")
         }
+    }
+
+    companion object {
+        private const val UI_TICK_PERIOD_MS = 50L
     }
 }

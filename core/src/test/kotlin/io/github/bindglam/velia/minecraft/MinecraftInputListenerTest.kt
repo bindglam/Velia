@@ -10,11 +10,15 @@ import io.papermc.paper.event.player.PlayerArmSwingEvent
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.block.BlockFace
+import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.block.Action
+import org.bukkit.event.entity.EntityDismountEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
+import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -26,48 +30,52 @@ import java.util.UUID
 
 class MinecraftInputListenerTest {
 
-    private class FakePlayerState(
-        val uuid: UUID = UUID.randomUUID(),
-        var fullTime: Long = 10L,
-        var handRaised: Boolean = false,
-        var yaw: Float = 0f,
-        var pitch: Float = 0f,
-    )
-
-    private fun createFakePlayer(state: FakePlayerState): Player {
+    private fun createFakeWorld(): World {
         lateinit var worldProxy: World
         worldProxy = Proxy.newProxyInstance(
             World::class.java.classLoader,
             arrayOf(World::class.java),
         ) { _, method, args ->
             when (method.name) {
-                "getFullTime" -> state.fullTime
                 "equals" -> args != null && args[0] === worldProxy
                 "hashCode" -> System.identityHashCode(worldProxy)
                 "toString" -> "FakeWorld"
                 else -> null
             }
         } as World
+        return worldProxy
+    }
 
+    private fun createFakePlayer(world: World = createFakeWorld()): Player {
+        val uuid = UUID.randomUUID()
         lateinit var playerProxy: Player
         playerProxy = Proxy.newProxyInstance(
             Player::class.java.classLoader,
             arrayOf(Player::class.java),
         ) { _, method, args ->
             when (method.name) {
-                "getUniqueId" -> state.uuid
+                "getUniqueId" -> uuid
                 "getName" -> "Tester"
-                "getWorld" -> worldProxy
-                "getLocation" -> Location(worldProxy, 0.0, 64.0, 0.0, state.yaw, state.pitch)
-                "isHandRaised" -> state.handRaised
+                "getWorld" -> world
+                "getLocation" -> Location(world, 0.0, 64.0, 0.0, 0f, 0f)
                 "equals" -> args != null && args[0] === playerProxy
-                "hashCode" -> state.uuid.hashCode()
+                "hashCode" -> uuid.hashCode()
                 "toString" -> "FakePlayer"
                 else -> null
             }
         } as Player
         return playerProxy
     }
+
+    private fun createFakeDroppedItem(): Item = Proxy.newProxyInstance(
+        Item::class.java.classLoader,
+        arrayOf(Item::class.java),
+    ) { _, method, _ ->
+        when (method.name) {
+            "toString" -> "FakeDroppedItem"
+            else -> null
+        }
+    } as Item
 
     private fun openInteractiveTarget(
         harness: HeadlessHarness,
@@ -91,7 +99,7 @@ class MinecraftInputListenerTest {
                 )
                 .build()
         }
-        val app = UiApp.builder("input-test", view)
+        val app = UiApp.builder("input-guard-test", view)
             .input(inputConfig)
             .build()
         val session = harness.open(app, player)
@@ -101,11 +109,10 @@ class MinecraftInputListenerTest {
     }
 
     @Test
-    fun `carrier mode keeps hotbar scroll uncancelled dispatches wheel and releases active right-drag`() {
+    fun `carrier mode guards block and item interactions without duplicating packet UI events`() {
         val harness = HeadlessHarness()
         val listener = MinecraftInputListener(harness.manager)
-        val state = FakePlayerState(fullTime = 10L)
-        val player = createFakePlayer(state)
+        val player = createFakePlayer()
 
         var pointerDownCount = 0
         var pointerUpCount = 0
@@ -126,40 +133,40 @@ class MinecraftInputListenerTest {
             onWheel = { wheelDeltas.add(it) },
         )
 
-        // Start a right-drag
-        state.handRaised = true
-        listener.onPlayerInteract(
-            PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR, null, null, BlockFace.SELF, EquipmentSlot.HAND),
-        )
-        assertEquals(1, pointerDownCount)
-        assertEquals(0, pointerUpCount)
+        val blockRightClick = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, null, BlockFace.SELF, EquipmentSlot.HAND)
+        val airRightClick = PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR, null, null, BlockFace.SELF, EquipmentSlot.HAND)
+        listener.onPlayerInteract(blockRightClick)
+        listener.onPlayerInteract(airRightClick)
+        assertEquals(Event.Result.DENY, blockRightClick.useInteractedBlock())
+        assertEquals(Event.Result.ALLOW, blockRightClick.useItemInHand())
+        assertEquals(Event.Result.ALLOW, airRightClick.useItemInHand())
 
-        // Scrolling advances slot without cancelling event, dispatches wheel, and releases right-drag
-        state.handRaised = false
         val heldEvent = PlayerItemHeldEvent(player, 0, 1)
         listener.onItemHeld(heldEvent)
         assertFalse(heldEvent.isCancelled)
-        assertEquals(listOf(-1f), wheelDeltas)
-        assertEquals(1, pointerUpCount)
-        assertEquals(1, clickCount)
 
-        // Subsequent arm-swing left click is not blocked by stale right-drag
-        state.fullTime = 11L
         val swingEvent = PlayerArmSwingEvent(player, EquipmentSlot.HAND)
         listener.onArmSwing(swingEvent)
         assertTrue(swingEvent.isCancelled)
-        assertEquals(2, pointerDownCount)
-        assertEquals(2, pointerUpCount)
-        assertEquals(2, clickCount)
+
+        val leftAir = PlayerInteractEvent(player, Action.LEFT_CLICK_AIR, null, null, BlockFace.SELF, EquipmentSlot.HAND)
+        listener.onPlayerInteract(leftAir)
+        assertEquals(Event.Result.DENY, leftAir.useItemInHand())
+
+        // Netty PacketInputListener owns all UI dispatches; Bukkit guard never fires duplicate UI events
+        assertEquals(0, pointerDownCount)
+        assertEquals(0, pointerUpCount)
+        assertEquals(0, clickCount)
+        assertTrue(wheelDeltas.isEmpty())
     }
 
     @Test
-    fun `non-carrier mode still cancels hotbar scroll while dispatching wheel`() {
+    fun `non-carrier mode cancels hotbar scroll and right click interact without duplicating UI events`() {
         val harness = HeadlessHarness()
         val listener = MinecraftInputListener(harness.manager)
-        val state = FakePlayerState()
-        val player = createFakePlayer(state)
+        val player = createFakePlayer()
 
+        var pointerDownCount = 0
         val wheelDeltas = mutableListOf<Float>()
         val inputConfig = InputConfig.builder()
             .hideFirstPersonHand(false)
@@ -169,78 +176,51 @@ class MinecraftInputListenerTest {
             harness,
             player,
             inputConfig,
+            onPointerDown = { pointerDownCount++ },
             onWheel = { wheelDeltas.add(it) },
         )
 
         val heldEvent = PlayerItemHeldEvent(player, 2, 5)
         listener.onItemHeld(heldEvent)
         assertTrue(heldEvent.isCancelled)
-        assertEquals(listOf(-3f), wheelDeltas)
+
+        val rightClick = PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR, null, null, BlockFace.SELF, EquipmentSlot.HAND)
+        listener.onPlayerInteract(rightClick)
+        assertEquals(Event.Result.DENY, rightClick.useItemInHand())
+
+        assertEquals(0, pointerDownCount)
+        assertTrue(wheelDeltas.isEmpty())
     }
 
     @Test
-    fun `right-click block then air fires pointerDown once and pollRotation recovers missing stopUsingItem`() {
+    fun `movement lock preserves rotation while clamping XYZ and drop or swap events are cancelled`() {
         val harness = HeadlessHarness()
         val listener = MinecraftInputListener(harness.manager)
-        val state = FakePlayerState(fullTime = 20L, handRaised = true)
-        val player = createFakePlayer(state)
+        val world = createFakeWorld()
+        val player = createFakePlayer(world)
 
-        var pointerDownCount = 0
-        var pointerUpCount = 0
-        var clickCount = 0
-
-        val inputConfig = InputConfig.builder()
-            .hideFirstPersonHand(true)
-            .dragUsesItemUsePacket(true)
-            .build()
         openInteractiveTarget(
             harness,
             player,
-            inputConfig,
-            onPointerDown = { pointerDownCount++ },
-            onPointerUp = { pointerUpCount++ },
-            onClick = { clickCount++ },
+            InputConfig.builder().lockMovement(true).closeOnSneak(false).build(),
         )
 
-        val blockInteract = PlayerInteractEvent(
-            player,
-            Action.RIGHT_CLICK_BLOCK,
-            null,
-            null,
-            BlockFace.SELF,
-            EquipmentSlot.HAND,
-        )
-        val airInteract = PlayerInteractEvent(
-            player,
-            Action.RIGHT_CLICK_AIR,
-            null,
-            null,
-            BlockFace.SELF,
-            EquipmentSlot.HAND,
-        )
-        listener.onPlayerInteract(blockInteract)
-        listener.onPlayerInteract(airInteract)
+        val from = Location(world, 10.0, 64.0, -5.0, 20f, 5f)
+        val to = Location(world, 12.0, 65.0, -3.0, 45f, -12f)
+        val moveEvent = PlayerMoveEvent(player, from, to)
+        listener.onPlayerMove(moveEvent)
+        assertEquals(10.0, moveEvent.to.x)
+        assertEquals(64.0, moveEvent.to.y)
+        assertEquals(-5.0, moveEvent.to.z)
+        assertEquals(45f, moveEvent.to.yaw)
+        assertEquals(-12f, moveEvent.to.pitch)
 
-        assertEquals(Event.Result.DENY, blockInteract.useInteractedBlock())
-        assertEquals(Event.Result.ALLOW, blockInteract.useItemInHand())
-        assertEquals(1, pointerDownCount)
-        assertEquals(0, pointerUpCount)
+        val dropEvent = PlayerDropItemEvent(player, createFakeDroppedItem())
+        listener.onDropItem(dropEvent)
+        assertTrue(dropEvent.isCancelled)
 
-        // Same tick does not prematurely release even if handRaised is false
-        state.handRaised = false
-        listener.pollRotation(player)
-        assertEquals(0, pointerUpCount)
-
-        // Next tick with handRaised == false recovers missed PlayerStopUsingItemEvent
-        state.fullTime = 21L
-        listener.pollRotation(player)
-        assertEquals(1, pointerUpCount)
-        assertEquals(1, clickCount)
-
-        // Subsequent left click succeeds cleanly
-        state.fullTime = 22L
-        val swingEvent = PlayerArmSwingEvent(player, EquipmentSlot.HAND)
-        listener.onArmSwing(swingEvent)
-        assertEquals(2, clickCount)
+        val dismountEvent = EntityDismountEvent(player, player, true)
+        listener.onEntityDismount(dismountEvent)
+        assertTrue(dismountEvent.isCancelled)
     }
 }

@@ -47,25 +47,27 @@ class PointerRotationTracker(
             return null
         }
 
-        if (existing.awaitingPitchReset) {
-            existing.resetWaitTicks++
+        synchronized(existing) {
+            if (existing.awaitingPitchReset) {
+                existing.resetWaitTicks++
+                existing.lastYaw = currentYaw
+                existing.lastPitch = currentPitch
+                if (abs(currentPitch) < PITCH_RESET_SETTLED_DEG || existing.resetWaitTicks >= MAX_RESET_WAIT_TICKS) {
+                    existing.awaitingPitchReset = false
+                }
+                return null
+            }
+
+            val dyaw = ShaderCodec.normalizeYawDelta(existing.lastYaw, currentYaw)
+            val dpitch = currentPitch - existing.lastPitch
             existing.lastYaw = currentYaw
             existing.lastPitch = currentPitch
-            if (abs(currentPitch) < PITCH_RESET_SETTLED_DEG || existing.resetWaitTicks >= MAX_RESET_WAIT_TICKS) {
-                existing.awaitingPitchReset = false
+
+            if (dyaw == 0f && dpitch == 0f) {
+                return null
             }
-            return null
+            return Vec2.of(dyaw * cursorScale, dpitch * cursorScale)
         }
-
-        val dyaw = ShaderCodec.normalizeYawDelta(existing.lastYaw, currentYaw)
-        val dpitch = currentPitch - existing.lastPitch
-        existing.lastYaw = currentYaw
-        existing.lastPitch = currentPitch
-
-        if (dyaw == 0f && dpitch == 0f) {
-            return null
-        }
-        return Vec2.of(dyaw * cursorScale, dpitch * cursorScale)
     }
 
     fun remove(playerId: UUID) {

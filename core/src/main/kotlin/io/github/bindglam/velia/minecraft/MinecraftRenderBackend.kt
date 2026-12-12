@@ -29,6 +29,7 @@ import org.joml.Quaternionf
 import org.joml.Vector3f
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -38,17 +39,34 @@ class MinecraftRenderBackend(
     private val plugin: Plugin,
     private val rotationTracker: PointerRotationTracker? = null,
     private val transport: PacketDisplayTransport = PacketEventsDisplayTransport(plugin.logger),
+    private val onSessionMounted: (UUID, Int) -> Unit = { _, _ -> },
+    private val onSessionUnmounted: (UUID) -> Unit = {},
 ) : RenderBackend {
 
     private val metrics = DefaultTextMetricsProvider()
     private val states = ConcurrentHashMap<UUID, VisualState>()
+    private val pendingSyncCleanups = ConcurrentHashMap<UUID, PendingSyncCleanup>()
 
     private data class ClippedPrimitive(
         val primitive: RenderPrimitive,
         val clip: Rect?,
     )
 
+    private class PendingSyncCleanup(
+        val player: Player,
+        val seatAnchor: TextDisplay?,
+        val savedLocation: Location,
+        val savedSlot: Int,
+        val savedHotbar: Array<ItemStack?>?,
+        val carrierInstalled: Boolean,
+        val backdropActive: Boolean,
+        val droppedHotbarOnDeath: AtomicBoolean,
+        val ran: AtomicBoolean = AtomicBoolean(false),
+    )
+
     private class VisualState(
+        val playerId: UUID,
+        val playerEntityId: Int,
         val cameraAnchor: FakeTextDisplay,
         val seatAnchor: TextDisplay?,
         val savedLocation: Location,
@@ -66,6 +84,8 @@ class MinecraftRenderBackend(
 
     override fun mount(session: UiSession) {
         val player = session.player()
+        flushPendingSyncCleanup(player)
+
         val app = session.app()
         val savedLocation = player.location.clone()
         val eye = player.eyeLocation
@@ -134,6 +154,8 @@ class MinecraftRenderBackend(
         }
 
         states[session.sessionId()] = VisualState(
+            playerId = player.uniqueId,
+            playerEntityId = player.entityId,
             cameraAnchor = cameraAnchor,
             seatAnchor = seatAnchor,
             savedLocation = savedLocation,
@@ -143,6 +165,7 @@ class MinecraftRenderBackend(
             carrierInstalled = installCarrier,
             backdropActive = backdropEnabled,
         )
+        onSessionMounted(player.uniqueId, savedSlot)
     }
 
     private fun spawnSeatAnchor(world: World, location: Location): TextDisplay {
@@ -218,23 +241,42 @@ class MinecraftRenderBackend(
         }
     }
 
-    fun prepareDeathClose(session: UiSession, event: PlayerDeathEvent) {
-        val state = states[session.sessionId()] ?: return
-        val savedHotbar = state.savedHotbar
-        if (!state.carrierInstalled || savedHotbar == null || event.keepInventory) return
+    fun prepareDeathClose(player: Player, event: PlayerDeathEvent) {
+        val state = states.values.firstOrNull { it.playerId == player.uniqueId }
+        if (state != null) {
+            if (applyDeathHotbarRestoration(state.savedHotbar, state.carrierInstalled, state.droppedHotbarOnDeath, event)) {
+                state.droppedHotbarOnDeath = true
+            }
+            return
+        }
+        val pending = pendingSyncCleanups[player.uniqueId] ?: return
+        if (applyDeathHotbarRestoration(pending.savedHotbar, pending.carrierInstalled, pending.droppedHotbarOnDeath.get(), event)) {
+            pending.droppedHotbarOnDeath.set(true)
+        }
+    }
 
+    private fun applyDeathHotbarRestoration(
+        savedHotbar: Array<ItemStack?>?,
+        carrierInstalled: Boolean,
+        alreadyDropped: Boolean,
+        event: PlayerDeathEvent,
+    ): Boolean {
+        if (alreadyDropped || !carrierInstalled || savedHotbar == null || event.keepInventory) return false
         event.drops.removeIf { CarrierItemFactory.isCarrierItem(it) }
         for (item in savedHotbar) {
             if (item != null && !item.type.isAir) {
                 event.drops.add(item.clone())
             }
         }
-        state.droppedHotbarOnDeath = true
+        return true
     }
 
     override fun unmount(session: UiSession) {
         val state = states.remove(session.sessionId()) ?: return
         val player = session.player()
+
+        onSessionUnmounted(player.uniqueId)
+        rotationTracker?.remove(player.uniqueId)
 
         val destroyIds = ArrayList<Int>(state.entities.size + 1)
         for (entity in state.entities.values) {
@@ -250,7 +292,44 @@ class MinecraftRenderBackend(
         }
         state.cameraAnchor.markRemoved()
 
-        val seat = state.seatAnchor
+        transport.sendCamera(player, state.playerEntityId)
+        if (destroyIds.isNotEmpty()) {
+            transport.destroyEntities(player, destroyIds.toIntArray())
+        }
+
+        val cleanup = PendingSyncCleanup(
+            player = player,
+            seatAnchor = state.seatAnchor,
+            savedLocation = state.savedLocation,
+            savedSlot = state.savedSlot,
+            savedHotbar = state.savedHotbar,
+            carrierInstalled = state.carrierInstalled,
+            backdropActive = state.backdropActive,
+            droppedHotbarOnDeath = AtomicBoolean(state.droppedHotbarOnDeath),
+        )
+        pendingSyncCleanups[player.uniqueId] = cleanup
+        session.runSync {
+            executeSyncCleanup(player.uniqueId, cleanup)
+        }
+    }
+
+    fun flushPendingSyncCleanup(player: Player) {
+        val cleanup = pendingSyncCleanups[player.uniqueId] ?: return
+        executeSyncCleanup(player.uniqueId, cleanup)
+    }
+
+    fun flushAllPendingSyncCleanups() {
+        for ((playerId, cleanup) in pendingSyncCleanups.entries.toList()) {
+            executeSyncCleanup(playerId, cleanup)
+        }
+    }
+
+    private fun executeSyncCleanup(playerId: UUID, cleanup: PendingSyncCleanup) {
+        if (!cleanup.ran.compareAndSet(false, true)) return
+        pendingSyncCleanups.remove(playerId, cleanup)
+
+        val player = cleanup.player
+        val seat = cleanup.seatAnchor
         if (seat != null && seat.isValid) {
             if (player.isValid && player.vehicle == seat) {
                 seat.removePassenger(player)
@@ -259,29 +338,24 @@ class MinecraftRenderBackend(
         }
 
         if (player.isValid) {
-            if (state.carrierInstalled && state.savedHotbar != null) {
-                if (state.droppedHotbarOnDeath) {
+            if (cleanup.carrierInstalled && cleanup.savedHotbar != null) {
+                if (cleanup.droppedHotbarOnDeath.get()) {
                     for (slot in 0 until HOTBAR_SIZE) {
                         player.inventory.setItem(slot, null)
                     }
                 } else {
                     for (slot in 0 until HOTBAR_SIZE) {
-                        player.inventory.setItem(slot, state.savedHotbar[slot])
+                        player.inventory.setItem(slot, cleanup.savedHotbar[slot])
                     }
                 }
             }
-            player.inventory.heldItemSlot = state.savedSlot
-            if (state.backdropActive) {
+            player.inventory.heldItemSlot = cleanup.savedSlot
+            if (cleanup.backdropActive) {
                 player.postEffects().remove(BACKDROP_POST_EFFECT)
                 player.postEffects().update()
             }
-            transport.sendCamera(player, player.entityId)
-            if (destroyIds.isNotEmpty()) {
-                transport.destroyEntities(player, destroyIds.toIntArray())
-            }
-            player.setRotation(state.savedLocation.yaw, state.savedLocation.pitch)
+            player.setRotation(cleanup.savedLocation.yaw, cleanup.savedLocation.pitch)
         }
-        rotationTracker?.remove(player.uniqueId)
     }
 
     override fun textMetrics(): TextMetricsProvider = metrics
@@ -320,7 +394,7 @@ class MinecraftRenderBackend(
                         val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                         entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                         entity.brightness = Display.Brightness(encodeAlpha4(prim.shadow().color().a() * prim.opacity()), 15)
-                        entity.setItemStack(CarrierItemFactory.createSdfGlowItem(prim.shadow().color()))
+                        entity.setPacketItemStack(CarrierItemFactory.createSdfGlowPacketItem(prim.shadow().color()))
                         entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.2f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
                     } else {
                         removeEntity(state, id, removedEntityIds)
@@ -345,8 +419,8 @@ class MinecraftRenderBackend(
                     encodeAlpha4(prim.fillColor().a() * prim.opacity()),
                     encodeRadius4(avgRadius, visibleBounds.width(), visibleBounds.height(), isDot = false),
                 )
-                entity.setItemStack(
-                    CarrierItemFactory.createSdfQuadItem(
+                entity.setPacketItemStack(
+                    CarrierItemFactory.createSdfQuadPacketItem(
                         fill = prim.fillColor(),
                         border = prim.border(),
                         radius = prim.radius(),
@@ -369,8 +443,8 @@ class MinecraftRenderBackend(
                 val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.brightness = Display.Brightness(encodeAlpha4(prim.color().a()), 15)
-                entity.setItemStack(
-                    CarrierItemFactory.createSdfQuadItem(
+                entity.setPacketItemStack(
+                    CarrierItemFactory.createSdfQuadPacketItem(
                         fill = prim.color(),
                         border = Border.NONE,
                         radius = CornerRadius.all(prim.radius()),
@@ -391,8 +465,8 @@ class MinecraftRenderBackend(
                 val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
                 entity.brightness = Display.Brightness(encodeAlpha4(prim.color().a()), 0)
-                entity.setItemStack(
-                    CarrierItemFactory.createSdfQuadItem(
+                entity.setPacketItemStack(
+                    CarrierItemFactory.createSdfQuadPacketItem(
                         fill = prim.color(),
                         border = Border.NONE,
                         radius = CornerRadius.ZERO,
@@ -457,7 +531,7 @@ class MinecraftRenderBackend(
 
                 val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
-                entity.setItemStack(CarrierItemFactory.createTextureItem(prim.texture(), prim.tint()))
+                entity.setPacketItemStack(CarrierItemFactory.createTexturePacketItem(prim.texture(), prim.tint()))
                 entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
             }
 
@@ -483,7 +557,12 @@ class MinecraftRenderBackend(
 
                 val entity = ensureItemDisplay(state, id, removedEntityIds, touchedEntities)
                 entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
-                entity.setItemStack(CarrierItemFactory.createModelItem(prim.item(), prim.modelKey()))
+                val modelBukkitItem = prim.item()
+                if (modelBukkitItem != null) {
+                    entity.setItemStack(modelBukkitItem)
+                } else {
+                    entity.setPacketItemStack(CarrierItemFactory.createModelPacketItem(prim.modelKey()))
+                }
                 entity.transformation = Transformation(
                     partTrans,
                     partQuat,
@@ -511,7 +590,11 @@ class MinecraftRenderBackend(
                     )
                     outlineEntity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
                     outlineEntity.brightness = Display.Brightness(encoded.blockLight, encoded.skyLight)
-                    outlineEntity.setItemStack(CarrierItemFactory.createModelItem(prim.item(), prim.modelKey()))
+                    if (modelBukkitItem != null) {
+                        outlineEntity.setItemStack(modelBukkitItem)
+                    } else {
+                        outlineEntity.setPacketItemStack(CarrierItemFactory.createModelPacketItem(prim.modelKey()))
+                    }
                     outlineEntity.transformation = Transformation(
                         outlineTrans,
                         partQuat,
@@ -541,7 +624,7 @@ class MinecraftRenderBackend(
 
         val entity = ensureItemDisplay(state, CURSOR_ENTITY_ID, removedEntityIds, touchedEntities)
         entity.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GUI
-        entity.setItemStack(CarrierItemFactory.createCursorItem(cursor.modelKey()))
+        entity.setPacketItemStack(CarrierItemFactory.createCursorPacketItem(cursor.modelKey()))
         entity.transformation = Transformation(trans, Quaternionf(), Vector3f(isoSize.x, isoSize.y, 0.05f), Quaternionf(ITEM_ORTHO_RIGHT_ROT))
     }
 

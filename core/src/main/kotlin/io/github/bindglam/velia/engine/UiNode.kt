@@ -19,6 +19,7 @@ import io.github.bindglam.velia.style.Style
 import io.github.bindglam.velia.style.Theme
 import io.github.bindglam.velia.ui.Element
 import java.util.EnumSet
+import java.util.concurrent.ConcurrentHashMap
 
 class UiNode(
     val nodeId: String,
@@ -33,7 +34,8 @@ class UiNode(
     val interactionStates: EnumSet<InteractionState> = EnumSet.noneOf(InteractionState::class.java)
     var resolvedStyle: Style = Style.EMPTY
 
-    val dirtyFlags: EnumSet<DirtyFlags> = EnumSet.allOf(DirtyFlags::class.java)
+    val dirtyFlags: MutableSet<DirtyFlags> =
+        ConcurrentHashMap.newKeySet<DirtyFlags>().apply { addAll(DirtyFlags.entries) }
 
     // Layout state
     var measured: Size2D = Size2D.ZERO

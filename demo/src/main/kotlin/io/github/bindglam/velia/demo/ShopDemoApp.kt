@@ -254,7 +254,9 @@ object ShopDemoApp {
 
         fun playUiSound(session: UiSession?, soundKey: String, pitch: Float = 1f, volume: Float = 0.7f) {
             if (headless || session == null) return
-            session.player().playSound(Sound.sound(Key.key("minecraft", soundKey), Sound.Source.UI, volume, pitch))
+            session.runSync {
+                session.player().playSound(Sound.sound(Key.key("minecraft", soundKey), Sound.Source.UI, volume, pitch))
+            }
         }
 
         fun pushToast(message: String, accentColor: Rgba) {
@@ -308,18 +310,21 @@ object ShopDemoApp {
 
         fun deliverPurchasedItems(session: UiSession, lines: List<Pair<ShopItem, Int>>) {
             if (headless) return
-            val player = session.player()
-            for ((item, qty) in lines) {
-                var remaining = qty
-                val maxStack = item.material.maxStackSize.coerceAtLeast(1)
-                while (remaining > 0) {
-                    val chunk = remaining.coerceAtMost(maxStack)
-                    val stack = createProductItemStack(item, chunk)
-                    val overflow = player.inventory.addItem(stack)
-                    for (leftover in overflow.values) {
-                        player.world.dropItemNaturally(player.location, leftover)
+            val snapshot = lines.toList()
+            session.runSync {
+                val player = session.player()
+                for ((item, qty) in snapshot) {
+                    var remaining = qty
+                    val maxStack = item.material.maxStackSize.coerceAtLeast(1)
+                    while (remaining > 0) {
+                        val chunk = remaining.coerceAtMost(maxStack)
+                        val stack = createProductItemStack(item, chunk)
+                        val overflow = player.inventory.addItem(stack)
+                        for (leftover in overflow.values) {
+                            player.world.dropItemNaturally(player.location, leftover)
+                        }
+                        remaining -= chunk
                     }
-                    remaining -= chunk
                 }
             }
         }

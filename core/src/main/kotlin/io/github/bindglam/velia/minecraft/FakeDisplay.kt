@@ -334,10 +334,16 @@ class FakeItemDisplay(
         if (hasBukkitItem && lastBukkitItem == item) return
         hasBukkitItem = true
         lastBukkitItem = item?.clone()
-        setPacketItemStack(itemConverter(item))
+        applyPacketItemStack(itemConverter(item))
     }
 
     internal fun setPacketItemStack(item: PacketItemStack) {
+        hasBukkitItem = false
+        lastBukkitItem = null
+        applyPacketItemStack(item)
+    }
+
+    private fun applyPacketItemStack(item: PacketItemStack) {
         if (packetItem == item) return
         packetItem = item
         itemDirtyBits = itemDirtyBits or SUB_DIRTY_ITEM_STACK

@@ -8,13 +8,18 @@ import com.github.retrooper.packetevents.manager.protocol.ProtocolManager
 import com.github.retrooper.packetevents.manager.server.ServerManager
 import com.github.retrooper.packetevents.manager.server.ServerVersion
 import com.github.retrooper.packetevents.netty.NettyManager
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData
 import com.github.retrooper.packetevents.protocol.entity.type.EntityType
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
 import com.github.retrooper.packetevents.protocol.item.type.ItemTypes
 import com.github.retrooper.packetevents.protocol.player.ClientVersion
 import com.github.retrooper.packetevents.util.Quaternion4f
+import io.github.bindglam.velia.geometry.Rgba
+import io.github.bindglam.velia.style.Border
+import io.github.bindglam.velia.style.CornerRadius
 import io.github.retrooper.packetevents.impl.netty.NettyManagerImpl
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import org.bukkit.Color
 import org.bukkit.entity.Display
@@ -420,5 +425,55 @@ class FakeDisplayTest {
         assertTrue(first >= 1_000_000_000)
         assertTrue(second >= 1_000_000_000)
         assertNotEquals(first, second)
+    }
+
+    @Test
+    fun `CarrierItemFactory packet builders create paper PacketItemStacks with model and custom_model_data colors`() {
+        val quad = CarrierItemFactory.createSdfQuadPacketItem(
+            fill = Rgba.hex(0x112233),
+            border = Border.of(2f, Rgba.hex(0x445566)),
+            radius = CornerRadius.all(8f),
+            opacity = 0.75f,
+            clipMinYNorm = 0.25f,
+            clipMaxYNorm = 0.75f,
+            clipEnabled = true,
+            isDot = false,
+        )
+        assertEquals(ItemTypes.PAPER, quad.type)
+        assertEquals(
+            CarrierItemFactory.SDF_QUAD_BORDERED_MODEL_KEY,
+            quad.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key(),
+        )
+        val quadColors = quad.getComponent(ComponentTypes.CUSTOM_MODEL_DATA_LISTS).orElseThrow().colors
+        assertEquals(4, quadColors.size)
+        assertEquals(0x112233, quadColors[0].asRGB())
+        assertEquals(0x445566, quadColors[1].asRGB())
+
+        val glow = CarrierItemFactory.createSdfGlowPacketItem(Rgba.hex(0xABCDEF))
+        assertEquals(ItemTypes.PAPER, glow.type)
+        assertEquals(
+            CarrierItemFactory.SDF_GLOW_MODEL_KEY,
+            glow.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key(),
+        )
+        assertEquals(0xABCDEF, glow.getComponent(ComponentTypes.CUSTOM_MODEL_DATA_LISTS).orElseThrow().colors.single().asRGB())
+
+        val texKey = Key.key("velia", "ui/banner")
+        val tintedTex = CarrierItemFactory.createTexturePacketItem(texKey, Rgba.hex(0x0F1E2D))
+        assertEquals(texKey, tintedTex.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key())
+        assertEquals(0x0F1E2D, tintedTex.getComponent(ComponentTypes.CUSTOM_MODEL_DATA_LISTS).orElseThrow().colors.single().asRGB())
+
+        val plainTex = CarrierItemFactory.createTexturePacketItem(texKey, null)
+        assertEquals(texKey, plainTex.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key())
+        assertFalse(plainTex.getComponent(ComponentTypes.CUSTOM_MODEL_DATA_LISTS).isPresent)
+
+        val cursorDefault = CarrierItemFactory.createCursorPacketItem(null)
+        assertEquals(
+            CarrierItemFactory.DEFAULT_CURSOR_MODEL_KEY,
+            cursorDefault.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key(),
+        )
+
+        val modelKey = Key.key("velia", "models/blade")
+        val model = CarrierItemFactory.createModelPacketItem(modelKey)
+        assertEquals(modelKey, model.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key())
     }
 }

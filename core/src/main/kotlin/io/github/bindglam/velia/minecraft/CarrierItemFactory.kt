@@ -1,11 +1,15 @@
 package io.github.bindglam.velia.minecraft
 
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemCustomModelData
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemModel
+import com.github.retrooper.packetevents.protocol.item.type.ItemTypes
+import com.github.retrooper.packetevents.resources.ResourceLocation
 import io.github.bindglam.velia.geometry.Rgba
 import io.github.bindglam.velia.style.Border
 import io.github.bindglam.velia.style.CornerRadius
 import io.papermc.paper.datacomponent.DataComponentTypes
 import io.papermc.paper.datacomponent.item.Consumable
-import io.papermc.paper.datacomponent.item.CustomModelData
 import io.papermc.paper.datacomponent.item.DyedItemColor
 import io.papermc.paper.datacomponent.item.TooltipDisplay
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation
@@ -15,6 +19,8 @@ import org.bukkit.Color
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import kotlin.math.max
+import com.github.retrooper.packetevents.protocol.color.Color as PacketColor
+import com.github.retrooper.packetevents.protocol.item.ItemStack as PacketItemStack
 
 object CarrierItemFactory {
 
@@ -52,7 +58,7 @@ object CarrierItemFactory {
         return stack.getData(DataComponentTypes.ITEM_MODEL) == CARRIER_MODEL_KEY
     }
 
-    fun createSdfQuadItem(
+    fun createSdfQuadPacketItem(
         fill: Rgba,
         border: Border,
         radius: CornerRadius,
@@ -61,14 +67,8 @@ object CarrierItemFactory {
         clipMaxYNorm: Float,
         clipEnabled: Boolean,
         isDot: Boolean = false,
-    ): ItemStack {
-        val stack = ItemStack.of(Material.PAPER)
+    ): PacketItemStack {
         val hasBorder = border.width() > 0f && border.color().a() > 0.001f
-        stack.setData(
-            DataComponentTypes.ITEM_MODEL,
-            if (hasBorder) SDF_QUAD_BORDERED_MODEL_KEY else SDF_QUAD_MODEL_KEY,
-        )
-
         val avgRadius = max(
             max(radius.topLeft(), radius.topRight()),
             max(radius.bottomLeft(), radius.bottomRight()),
@@ -82,58 +82,52 @@ object CarrierItemFactory {
         if (isDot) flags = flags or ShaderCodec.FLAG_IS_DOT
         val clipParamsRgb = ShaderCodec.encodeClipBounds(clipMinYNorm, clipMaxYNorm, flags)
 
-        stack.setData(
-            DataComponentTypes.CUSTOM_MODEL_DATA,
-            CustomModelData.customModelData()
-                .addColor(Color.fromRGB(fillRgb))
-                .addColor(Color.fromRGB(borderRgb))
-                .addColor(Color.fromRGB(sdfParamsRgb))
-                .addColor(Color.fromRGB(clipParamsRgb))
-                .build(),
+        return buildPaperPacketItem(
+            modelKey = if (hasBorder) SDF_QUAD_BORDERED_MODEL_KEY else SDF_QUAD_MODEL_KEY,
+            colors = listOf(fillRgb, borderRgb, sdfParamsRgb, clipParamsRgb),
         )
-        return stack
     }
 
-    fun createSdfGlowItem(glowColor: Rgba): ItemStack {
-        val stack = ItemStack.of(Material.PAPER)
-        stack.setData(DataComponentTypes.ITEM_MODEL, SDF_GLOW_MODEL_KEY)
-        stack.setData(
-            DataComponentTypes.CUSTOM_MODEL_DATA,
-            CustomModelData.customModelData()
-                .addColor(Color.fromRGB(glowColor.toRgb24()))
-                .build(),
+    fun createSdfGlowPacketItem(glowColor: Rgba): PacketItemStack =
+        buildPaperPacketItem(
+            modelKey = SDF_GLOW_MODEL_KEY,
+            colors = listOf(glowColor.toRgb24()),
         )
-        return stack
-    }
 
-    fun createModelItem(item: ItemStack?, modelKey: Key?): ItemStack {
-        if (item != null) {
-            return item.clone()
-        }
-        val stack = ItemStack.of(Material.PAPER)
+    fun createTexturePacketItem(textureKey: Key, tint: Rgba?): PacketItemStack =
+        buildPaperPacketItem(
+            modelKey = textureKey,
+            colors = if (tint != null) listOf(tint.toRgb24()) else emptyList(),
+        )
+
+    fun createCursorPacketItem(modelKey: Key?): PacketItemStack =
+        buildPaperPacketItem(modelKey = modelKey ?: DEFAULT_CURSOR_MODEL_KEY)
+
+    fun createModelPacketItem(modelKey: Key?): PacketItemStack =
+        buildPaperPacketItem(modelKey = modelKey)
+
+    private fun buildPaperPacketItem(
+        modelKey: Key?,
+        colors: List<Int> = emptyList(),
+    ): PacketItemStack {
+        // Set type/amount before components so PatchableComponentMap resolves base Paper defaults.
+        val builder = PacketItemStack.builder()
+            .type(ItemTypes.PAPER)
+            .amount(1)
         if (modelKey != null) {
-            stack.setData(DataComponentTypes.ITEM_MODEL, modelKey)
+            builder.component(ComponentTypes.ITEM_MODEL, ItemModel(ResourceLocation(modelKey)))
         }
-        return stack
-    }
-
-    fun createTextureItem(textureKey: Key, tint: Rgba?): ItemStack {
-        val stack = ItemStack.of(Material.PAPER)
-        stack.setData(DataComponentTypes.ITEM_MODEL, textureKey)
-        if (tint != null) {
-            stack.setData(
-                DataComponentTypes.CUSTOM_MODEL_DATA,
-                CustomModelData.customModelData()
-                    .addColor(Color.fromRGB(tint.toRgb24()))
-                    .build(),
+        if (colors.isNotEmpty()) {
+            builder.component(
+                ComponentTypes.CUSTOM_MODEL_DATA_LISTS,
+                ItemCustomModelData(
+                    emptyList(),
+                    emptyList(),
+                    emptyList(),
+                    colors.map { PacketColor(it and 0xFFFFFF) },
+                ),
             )
         }
-        return stack
-    }
-
-    fun createCursorItem(modelKey: Key?): ItemStack {
-        val stack = ItemStack.of(Material.PAPER)
-        stack.setData(DataComponentTypes.ITEM_MODEL, modelKey ?: DEFAULT_CURSOR_MODEL_KEY)
-        return stack
+        return builder.build()
     }
 }
