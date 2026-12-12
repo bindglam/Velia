@@ -3,7 +3,6 @@ package io.github.bindglam.velia.engine
 import io.github.bindglam.velia.animation.AnimationSpec
 import io.github.bindglam.velia.animation.Transition
 import io.github.bindglam.velia.animation.TransitionProperty
-import io.github.bindglam.velia.geometry.Rect
 import io.github.bindglam.velia.geometry.Rgba
 import io.github.bindglam.velia.geometry.Transform2D
 import io.github.bindglam.velia.geometry.Vec3

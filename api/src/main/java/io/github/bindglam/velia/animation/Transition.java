@@ -2,6 +2,7 @@ package io.github.bindglam.velia.animation;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -30,9 +31,7 @@ public record Transition(
             return all(spec);
         }
         EnumSet<TransitionProperty> set = EnumSet.noneOf(TransitionProperty.class);
-        for (TransitionProperty property : properties) {
-            set.add(property);
-        }
+        Collections.addAll(set, properties);
         return new Transition(set, spec, 0);
     }
 

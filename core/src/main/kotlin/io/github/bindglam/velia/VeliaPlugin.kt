@@ -21,7 +21,6 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Path
 
-@Suppress("UnstableApiUsage")
 class VeliaPlugin : Velia, JavaPlugin() {
     private val resourceRegistry = VeliaResourceRegistry()
     private lateinit var renderBackend: MinecraftRenderBackend

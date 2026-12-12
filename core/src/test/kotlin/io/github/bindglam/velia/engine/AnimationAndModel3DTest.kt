@@ -4,7 +4,6 @@ import io.github.bindglam.velia.animation.AnimationSpec
 import io.github.bindglam.velia.animation.Easing
 import io.github.bindglam.velia.animation.Transition
 import io.github.bindglam.velia.event.MouseButton
-import io.github.bindglam.velia.geometry.Rect
 import io.github.bindglam.velia.geometry.Rgba
 import io.github.bindglam.velia.geometry.Transform3D
 import io.github.bindglam.velia.geometry.Vec2
@@ -16,20 +15,9 @@ import io.github.bindglam.velia.runtime.BackdropConfig
 import io.github.bindglam.velia.runtime.UiApp
 import io.github.bindglam.velia.style.Modifier
 import io.github.bindglam.velia.style.OutlineStyle
-import io.github.bindglam.velia.ui.Box
-import io.github.bindglam.velia.ui.Callout
-import io.github.bindglam.velia.ui.Flex
-import io.github.bindglam.velia.ui.Model3D
-import io.github.bindglam.velia.ui.ModelPart
-import io.github.bindglam.velia.ui.ProjectedAnchor
-import io.github.bindglam.velia.ui.Stack
-import io.github.bindglam.velia.ui.Text
-import io.github.bindglam.velia.ui.View
+import io.github.bindglam.velia.ui.*
 import net.kyori.adventure.key.Key
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotEquals
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class AnimationAndModel3DTest {

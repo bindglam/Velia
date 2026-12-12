@@ -45,10 +45,7 @@ public record Rgba(float r, float g, float b, float a) {
 
     public static @NotNull Rgba argb(int argb) {
         float a = ((argb >>> 24) & 0xFF) / 255f;
-        float r = ((argb >>> 16) & 0xFF) / 255f;
-        float g = ((argb >>> 8) & 0xFF) / 255f;
-        float b = (argb & 0xFF) / 255f;
-        return new Rgba(r, g, b, a);
+        return hex(argb, a);
     }
 
     public @NotNull Rgba withAlpha(float alpha) {
@@ -80,10 +77,10 @@ public record Rgba(float r, float g, float b, float a) {
     }
 
     private static int clampByte(int v) {
-        return Math.max(0, Math.min(255, v));
+        return Math.clamp(v, 0, 255);
     }
 
     private static float clamp01(float v) {
-        return Math.max(0f, Math.min(1f, v));
+        return Math.clamp(v, 0f, 1f);
     }
 }

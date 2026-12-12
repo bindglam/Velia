@@ -16,7 +16,6 @@ import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import kotlin.math.max
 
-@Suppress("UnstableApiUsage")
 object CarrierItemFactory {
 
     val CARRIER_MODEL_KEY: Key = Key.key("velia", "ui/carrier")

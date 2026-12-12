@@ -181,7 +181,7 @@ class ShaderCodecAndProjectionTest {
             assertTrue(pair.blockLight in 0..15)
             assertTrue(pair.skyLight in 0..15)
 
-            val (r, g, b) = ShaderCodec.decodeOutlineRgb332(pair.blockLight, pair.skyLight)
+            val [r, g, b] = ShaderCodec.decodeOutlineRgb332(pair.blockLight, pair.skyLight)
             assertEquals(c.r(), r, 1f / 7f + 0.001f)
             assertEquals(c.g(), g, 1f / 7f + 0.001f)
             assertEquals(c.b(), b, 1f / 3f + 0.001f)

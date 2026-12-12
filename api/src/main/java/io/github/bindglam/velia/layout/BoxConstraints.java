@@ -42,8 +42,8 @@ public record BoxConstraints(
     }
 
     public @NotNull Size2D constrain(@NotNull Size2D size) {
-        float w = Math.max(minWidth, Math.min(maxWidth, size.width()));
-        float h = Math.max(minHeight, Math.min(maxHeight, size.height()));
+        float w = Math.clamp(size.width(), minWidth, maxWidth);
+        float h = Math.clamp(size.height(), minHeight, maxHeight);
         return new Size2D(w, h);
     }
 
