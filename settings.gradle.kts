@@ -2,7 +2,7 @@ rootProject.name = "Velia"
 
 include(
     "api",
-    "core"
+    "core",
+    "dsl",
+    "demo"
 )
-
-include("demo")

@@ -11,7 +11,8 @@ All responses and code decisions must be grounded strictly in observed files, sy
 |---|---|---|
 | `:api` | Java 25 public framework API | Must remain dependency-free from `:core`. All public UI elements (`Element`), styles (`Modifier`, `Style`, `Theme`), reactivity (`State`), events, and resource contracts (`AssetSource`, `TextureAsset`, `ResourceRegistry`, `ResourcePackManager`) live here. |
 | `:core` | Kotlin runtime, layout engine, Minecraft backend, pack generator | Implements `:api`. Exports `HeadlessHarness` and `HeadlessRenderBackend` via `java-test-fixtures` (`core/src/testFixtures/kotlin/...`). Must NOT contain demo code or demo commands. |
-| `:demo` | Standalone Paper plugin (`Velia-Demo`, `/veliademo`) | Depends on `compileOnly(project(":api"))` at runtime (`paperPluginYaml` requires `Velia` loaded `BEFORE` with `joinClasspath = true`). Tests use `testImplementation(testFixtures(project(":core")))`. Never depend on `:core` in `:demo` main sources. |
+| `:dsl` | Kotlin declarative DSL (`io.github.bindglam.velia.dsl`) | Depends on `compileOnly(project(":api"))` and is NOT bundled into `Velia-*.jar` (because root `shadowJar` relocates `kotlin` to `io.github.bindglam.velia.shaded.kotlin`). External Kotlin plugins include `implementation(project(":dsl"))` so `:dsl` compiles against and shades with their own Kotlin stdlib. Tests use `:api`, `:core`, and `testFixtures(project(":core"))`. |
+| `:demo` | Standalone Paper plugin (`Velia-Demo`, `/veliademo`) | Depends on `compileOnly(project(":api"))` at runtime (`paperPluginYaml` requires `Velia` loaded `BEFORE` with `joinClasspath = true`) and `implementation(project(":dsl"))`. Tests use `testImplementation(testFixtures(project(":core")))`. Never depend on `:core` in `:demo` main sources. |
 | `:` (root) | Packaging & `runServer` harness | Shadows `:core` and `:api` into `build/libs/Velia-<version>.jar` with Kotlin relocated to `io.github.bindglam.velia.shaded.kotlin`. |
 | `buildSrc` | Convention plugins (`standard-conventions`, `paper-conventions`) | Uses `LibsAccessor.kt` (`internal val Project.libs`) so convention scripts can use `libs.*` without colliding with subproject `libs` accessors. Excludes `**/.DS_Store` in `processResources`. |
 
@@ -24,12 +25,13 @@ All responses and code decisions must be grounded strictly in observed files, sy
   ```bash
   ./gradlew check --rerun-tasks --console=plain
   ```
-  Verify both test result directories report `failures="0" errors="0" skipped="0"`:
+  Verify all test result directories report `failures="0" errors="0" skipped="0"`:
   - `core/build/test-results/test/*.xml` (engine, projection/codec, resource pack suites)
-  - `demo/build/test-results/test/*.xml` (`ReactorStudioDemoTest`, `ShopDemoTest`)
+  - `dsl/build/test-results/test/*.xml` (`VeliaDslTest`)
+  - `demo/build/test-results/test/*.xml` (`ReactorStudioDemoTest`, `ShopDemoTest`, `WeaponsDemoTest`)
 - **Plugin JAR checks**:
-  - Core plugin (`build/libs/Velia-*.jar`): confirm `pack/` and `templates/` entries are present with no `.DS_Store` and no `io/github/bindglam/velia/demo/` classes.
-  - Demo plugin (`demo/build/libs/demo-*.jar`): confirm `VeliaDemoPlugin.class`, `paper-plugin.yml`, and relocated `io/github/bindglam/velia/demo/shaded/kotlin/` are present, and `:api` (`Velia.class`) is NOT bundled.
+  - Core plugin (`build/libs/Velia-*.jar`): confirm `pack/` and `templates/` entries are present with no `.DS_Store`, no `io/github/bindglam/velia/dsl/` classes, and no `io/github/bindglam/velia/demo/` classes.
+  - Demo plugin (`demo/build/libs/demo-*.jar`): confirm `VeliaDemoPlugin.class`, `paper-plugin.yml`, `io/github/bindglam/velia/dsl/`, and relocated `io/github/bindglam/velia/demo/shaded/kotlin/` are present, and `:api` (`Velia.class`) is NOT bundled.
 - **Gradle Kotlin DSL pitfall**: Inside `tasks { shadowJar { ... } }`, `group` resolves to `Task.getGroup()` (`"build"`), NOT `Project.getGroup()`. Capture `val groupString = group.toString()` at top level before calling `relocate(..., "$groupString....")`.
 
 ---

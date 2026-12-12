@@ -2,43 +2,35 @@ package io.github.bindglam.velia.demo
 
 import io.github.bindglam.velia.animation.AnimationSpec
 import io.github.bindglam.velia.animation.Easing
-import io.github.bindglam.velia.animation.Transition
-import io.github.bindglam.velia.geometry.Insets
+import io.github.bindglam.velia.dsl.box
+import io.github.bindglam.velia.dsl.callout
+import io.github.bindglam.velia.dsl.column
+import io.github.bindglam.velia.dsl.fillModifier
+import io.github.bindglam.velia.dsl.fr
+import io.github.bindglam.velia.dsl.itemIcon
+import io.github.bindglam.velia.dsl.model3D
+import io.github.bindglam.velia.dsl.modifier
+import io.github.bindglam.velia.dsl.mutableState
+import io.github.bindglam.velia.dsl.overlayPortal
+import io.github.bindglam.velia.dsl.px
+import io.github.bindglam.velia.dsl.row
+import io.github.bindglam.velia.dsl.scrollArea
+import io.github.bindglam.velia.dsl.scrollbarStyle
+import io.github.bindglam.velia.dsl.text
+import io.github.bindglam.velia.dsl.uiApp
 import io.github.bindglam.velia.geometry.Rgba
-import io.github.bindglam.velia.geometry.Transform3D
 import io.github.bindglam.velia.geometry.Vec2
 import io.github.bindglam.velia.geometry.Vec3
 import io.github.bindglam.velia.layout.Viewport
-import io.github.bindglam.velia.reactive.State
-import io.github.bindglam.velia.runtime.BackdropConfig
-import io.github.bindglam.velia.runtime.InputConfig
 import io.github.bindglam.velia.runtime.UiApp
 import io.github.bindglam.velia.style.AlignItems
-import io.github.bindglam.velia.style.Border
-import io.github.bindglam.velia.style.InteractionState
 import io.github.bindglam.velia.style.JustifyContent
-import io.github.bindglam.velia.style.Length
-import io.github.bindglam.velia.style.Modifier
-import io.github.bindglam.velia.style.OutlineStyle
-import io.github.bindglam.velia.style.ScrollbarStyle
-import io.github.bindglam.velia.style.Style
-import io.github.bindglam.velia.ui.Box
-import io.github.bindglam.velia.ui.Callout
-import io.github.bindglam.velia.ui.Element
-import io.github.bindglam.velia.ui.Flex
-import io.github.bindglam.velia.ui.ItemIcon
-import io.github.bindglam.velia.ui.Model3D
-import io.github.bindglam.velia.ui.ModelPart
-import io.github.bindglam.velia.ui.OverlayPortal
 import io.github.bindglam.velia.ui.ProjectedAnchor
-import io.github.bindglam.velia.ui.ScrollArea
-import io.github.bindglam.velia.ui.Text
-import io.github.bindglam.velia.ui.View
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
-import org.bukkit.inventory.ItemStack
 
 object WeaponsDemoApp {
 
@@ -54,217 +46,260 @@ object WeaponsDemoApp {
         val bladeDesc: String,
     )
 
-    fun create(): UiApp {
+    @JvmOverloads
+    fun create(headless: Boolean = false): UiApp {
         val weapons = buildWeapons()
-        val selectedWeapon = State.mutable<WeaponEntry?>(null)
-        val hoveredPart = State.mutable<String?>(null)
-        val scrollOffset = State.mutable(0f)
+        val selectedWeaponState = mutableState<WeaponEntry?>(null)
+        val hoveredPartState = mutableState<String?>(null)
+        val scrollOffset = mutableState(0f)
 
         val panelBg = Rgba.hex(0x16213E, 0.86f)
         val rowBg = Rgba.hex(0x1E2C4F, 0.72f)
         val rowHover = Rgba.hex(0x2B3F70, 0.90f)
         val accent = Rgba.hex(0xFFB84D)
 
-        return UiApp.builder("velia-weapons-demo", View { ctx ->
-            val selected = ctx.watch(selectedWeapon)
-            val activePart = ctx.watch(hoveredPart)
+        return uiApp("velia-weapons-demo") {
+            viewport = Viewport(1920f, 1080f, 0f)
+            backdrop {
+                blurRadius = 6f
+                vignetteStrength = 0.65f
+                fadeTicks = 4
+            }
+            input {
+                closeOnSneak = true
+                lockMovement = true
+                hideFirstPersonHand = true
+                dragUsesItemUsePacket = true
+            }
+            root {
+                val selected = watch(selectedWeaponState)
+                val activePart = watch(hoveredPartState)
 
-            Flex.rowBuilder()
-                .justify(JustifyContent.CENTER)
-                .align(AlignItems.CENTER)
-                .gap(18f)
-                .modifier(Modifier.fill())
-                .child(
-                    Box.builder()
-                        .key("list-panel")
-                        .modifier(
-                            Modifier.empty().size(520f, 660f)
-                                .padding(20f)
-                                .rounded(16f)
-                                .background(panelBg)
-                                .border(Border.of(1.5f, Rgba.hex(0x324B80, 0.75f)))
-                                .transition(Transition.all(AnimationSpec.tween(5, Easing.EASE_OUT_CUBIC))),
-                        )
-                        .child(
-                            Flex.columnBuilder()
-                                .gap(12f)
-                                .modifier(Modifier.fill())
-                                .child(
-                                    Text.of(
-                                        Component.text("무기 도감", NamedTextColor.WHITE, TextDecoration.BOLD),
-                                    ).key("menu-title")
-                                        .fontSize(24f),
-                                )
-                                .child(
-                                    ScrollArea.builder(
-                                        Flex.columnBuilder()
-                                            .gap(8f)
-                                            .modifier(Modifier.empty().fillWidth())
-                                            .children(weapons.map { w ->
-                                                val isSel = selected?.id == w.id
-                                                Box.builder()
-                                                    .key("row-${w.id}")
-                                                    .modifier(
-                                                        Modifier.empty().fillWidth()
-                                                            .height(Length.px(64f))
-                                                            .padding(Insets.symmetric(8f, 12f))
-                                                            .rounded(10f)
-                                                            .background(rowBg)
-                                                            .`when`(InteractionState.HOVERED, Style.background(rowHover))
-                                                            .`when`(InteractionState.SELECTED, Style.border(Border.of(2f, accent)))
-                                                            .selected(isSel)
-                                                            .transition(Transition.all(AnimationSpec.tween(3, Easing.EASE_OUT_QUAD)))
-                                                            .onClick {
-                                                                selectedWeapon.set(w)
-                                                                hoveredPart.set(null)
-                                                            },
-                                                    )
-                                                    .child(
-                                                        Flex.rowBuilder()
-                                                            .align(AlignItems.CENTER)
-                                                            .gap(12f)
-                                                            .modifier(Modifier.fill())
-                                                            .child(ItemIcon.of(ItemStack.of(w.material)).modifier(Modifier.empty().size(36f, 36f)))
-                                                            .child(
-                                                                Flex.columnBuilder()
-                                                                    .gap(2f)
-                                                                    .modifier(Modifier.empty().flexGrow(1f))
-                                                                    .child(Text.of(Component.text(w.title, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(15f))
-                                                                    .child(Text.of(Component.text(w.subtitle, NamedTextColor.GRAY)).fontSize(12f))
-                                                                    .build(),
-                                                            )
-                                                            .build(),
-                                                    )
-                                                    .build()
-                                            })
-                                            .build(),
-                                    )
-                                        .key("weapon-scroll")
-                                        .scrollOffset(scrollOffset)
-                                        .scrollbar(
-                                            ScrollbarStyle.builder()
-                                                .width(6f)
-                                                .thumbDragColor(accent)
-                                                .build(),
-                                        )
-                                        .modifier(Modifier.empty().fillWidth().height(Length.fraction(1f)))
-                                        .build(),
-                                )
-                                .child(
-                                    Text.of(Component.text("Shift — 메뉴 닫기", NamedTextColor.GRAY))
-                                        .key("close-hint")
-                                        .fontSize(12f),
-                                )
-                                .build(),
-                        )
-                        .build(),
-                )
-                .child(
-                    if (selected != null) {
-                        Box.builder()
-                            .key("inspect-panel")
-                            .modifier(
-                                Modifier.empty().size(520f, 660f)
-                                    .padding(22f)
-                                    .rounded(16f)
-                                    .background(panelBg)
-                                    .border(Border.of(1.5f, Rgba.hex(0x324B80, 0.75f)))
-                                    .transition(Transition.all(AnimationSpec.tween(5, Easing.EASE_OUT_CUBIC))),
+                row(
+                    modifier = fillModifier(),
+                    justify = JustifyContent.CENTER,
+                    align = AlignItems.CENTER,
+                    gap = 18f,
+                ) {
+                    box(
+                        key = "list-panel",
+                        modifier = modifier {
+                            size(520f, 660f)
+                            padding(20f)
+                            rounded(16f)
+                            background(panelBg)
+                            border(1.5f, Rgba.hex(0x324B80, 0.75f))
+                            transitionAll(AnimationSpec.tween(5, Easing.EASE_OUT_CUBIC))
+                        },
+                    ) {
+                        column(modifier = fillModifier(), gap = 12f) {
+                            text(
+                                Component.text("무기 도감", NamedTextColor.WHITE, TextDecoration.BOLD),
+                                key = "menu-title",
+                                fontSize = 24f,
                             )
-                            .child(
-                                Flex.columnBuilder()
-                                    .gap(10f)
-                                    .modifier(Modifier.fill())
-                                    .child(Text.of(Component.text(selected.title, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(22f))
-                                    .child(Text.of(Component.text(selected.subtitle, NamedTextColor.GRAY)).fontSize(13f))
-                                    .child(
-                                        Box.of(Text.of(Component.text(selected.materialTag, NamedTextColor.GOLD, TextDecoration.BOLD)).fontSize(11f))
-                                            .modifier(Modifier.empty().padding(Insets.symmetric(4f, 8f)).rounded(6f).background(Rgba.hex(0x2A3656, 0.9f))),
-                                    )
-                                    .child(Text.of(Component.text(selected.description, NamedTextColor.LIGHT_PURPLE)).fontSize(13f))
-                                    .child(
-                                        Model3D.builder()
-                                            .key("inspect-model")
-                                            .modifier(Modifier.empty().fillWidth().height(Length.fraction(1f)))
-                                            .spinVelocity(Vec3.of(0f, 2.5f, 0f))
-                                            .ambientGlow(Rgba.hex(0x3A66B8, 0.40f), 24f)
-                                            .part(
-                                                ModelPart.builder("blade")
-                                                    .item(ItemStack.of(selected.material))
-                                                    .localTransform(
-                                                        Transform3D.IDENTITY
-                                                            .withTranslation(Vec3.of(0f, 0.08f, 0f))
-                                                            .withScale(Vec3.of(1.25f, 1.25f, 1.25f)),
+                            scrollArea(
+                                key = "weapon-scroll",
+                                scrollOffset = scrollOffset,
+                                scrollbar = scrollbarStyle {
+                                    width = 6f
+                                    thumbDragColor = accent
+                                },
+                                modifier = modifier {
+                                    fillWidth()
+                                    height(1.fr)
+                                },
+                            ) {
+                                column(modifier = modifier { fillWidth() }, gap = 8f) {
+                                    for (w in weapons) {
+                                        val isSel = selected?.id == w.id
+                                        box(
+                                            key = "row-${w.id}",
+                                            modifier = modifier {
+                                                fillWidth()
+                                                height(64.px)
+                                                padding(8f, 12f)
+                                                rounded(10f)
+                                                background(rowBg)
+                                                hovered { background(rowHover) }
+                                                selectedStyle { border(2f, accent) }
+                                                selected(isSel)
+                                                transitionAll(AnimationSpec.tween(3, Easing.EASE_OUT_QUAD))
+                                                onClick {
+                                                    selectedWeaponState.set(w)
+                                                    hoveredPartState.set(null)
+                                                }
+                                            },
+                                        ) {
+                                            row(
+                                                modifier = fillModifier(),
+                                                align = AlignItems.CENTER,
+                                                gap = 12f,
+                                            ) {
+                                                if (headless) {
+                                                    box(
+                                                        modifier = modifier {
+                                                            size(36f, 36f)
+                                                            rounded(6f)
+                                                            background(Rgba.hex(0x2A3B66, 0.8f))
+                                                        },
                                                     )
-                                                    .hitbox(Vec3.of(1.45f, 1.45f, 1.10f), Vec3.ZERO)
-                                                    .hoverOutline(OutlineStyle.of(Rgba.hex(0xFFD166), 2f))
-                                                    .onHoverEnter { hoveredPart.set("blade") }
-                                                    .onHoverExit { if (hoveredPart.get() == "blade") hoveredPart.set(null) }
-                                                    .build(),
-                                            )
-                                            .part(
-                                                ModelPart.builder("core")
-                                                    .item(ItemStack.of(selected.coreMaterial))
-                                                    .localTransform(
-                                                        Transform3D.IDENTITY
-                                                            .withTranslation(Vec3.of(-0.72f, -0.52f, 0.15f))
-                                                            .withScale(Vec3.of(0.55f, 0.55f, 0.55f)),
+                                                } else {
+                                                    itemIcon(
+                                                        w.material,
+                                                        modifier = modifier { size(36f, 36f) },
                                                     )
-                                                    .hitbox(Vec3.of(1.30f, 1.30f, 1.30f), Vec3.ZERO)
-                                                    .hoverOutline(OutlineStyle.of(Rgba.hex(0x4AA8FF), 2f))
-                                                    .onHoverEnter { hoveredPart.set("core") }
-                                                    .onHoverExit { if (hoveredPart.get() == "core") hoveredPart.set(null) }
-                                                    .build(),
-                                            )
-                                            .build(),
-                                    )
-                                    .build(),
+                                                }
+                                                column(modifier = modifier { flexGrow(1f) }, gap = 2f) {
+                                                    text(
+                                                        Component.text(w.title, NamedTextColor.WHITE, TextDecoration.BOLD),
+                                                        fontSize = 15f,
+                                                    )
+                                                    text(
+                                                        Component.text(w.subtitle, NamedTextColor.GRAY),
+                                                        fontSize = 12f,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            text(
+                                Component.text("Shift — 메뉴 닫기", NamedTextColor.GRAY),
+                                key = "close-hint",
+                                fontSize = 12f,
                             )
-                            .build()
-                    } else {
-                        Element.empty()
-                    },
-                )
-                .child(
-                    if (selected != null && activePart != null) {
-                        val isCore = activePart == "core"
+                        }
+                    }
+
+                    val currentSelected = selected
+                    if (currentSelected != null) {
+                        box(
+                            key = "inspect-panel",
+                            modifier = modifier {
+                                size(520f, 660f)
+                                padding(22f)
+                                rounded(16f)
+                                background(panelBg)
+                                border(1.5f, Rgba.hex(0x324B80, 0.75f))
+                                transitionAll(AnimationSpec.tween(5, Easing.EASE_OUT_CUBIC))
+                            },
+                        ) {
+                            column(modifier = fillModifier(), gap = 10f) {
+                                text(
+                                    Component.text(currentSelected.title, NamedTextColor.WHITE, TextDecoration.BOLD),
+                                    fontSize = 22f,
+                                )
+                                text(
+                                    Component.text(currentSelected.subtitle, NamedTextColor.GRAY),
+                                    fontSize = 13f,
+                                )
+                                box(
+                                    modifier = modifier {
+                                        padding(4f, 8f)
+                                        rounded(6f)
+                                        background(Rgba.hex(0x2A3656, 0.9f))
+                                    },
+                                ) {
+                                    text(
+                                        Component.text(currentSelected.materialTag, NamedTextColor.GOLD, TextDecoration.BOLD),
+                                        fontSize = 11f,
+                                    )
+                                }
+                                text(
+                                    Component.text(currentSelected.description, NamedTextColor.LIGHT_PURPLE),
+                                    fontSize = 13f,
+                                )
+                                model3D(
+                                    key = "inspect-model",
+                                    modifier = modifier {
+                                        fillWidth()
+                                        height(1.fr)
+                                    },
+                                    spinVelocity = Vec3.of(0f, 2.5f, 0f),
+                                    ambientGlow = Rgba.hex(0x3A66B8, 0.40f),
+                                    ambientGlowRadius = 24f,
+                                ) {
+                                    part(id = "blade") {
+                                        if (headless) {
+                                            model(Key.key("velia", "demo/${currentSelected.id}"))
+                                        } else {
+                                            item(currentSelected.material)
+                                        }
+                                        translate(0f, 0.08f, 0f)
+                                        scale(1.25f)
+                                        hitbox(Vec3.of(1.45f, 1.45f, 1.10f))
+                                        hoverOutline(Rgba.hex(0xFFD166), 2f)
+                                        onHoverEnter { hoveredPartState.set("blade") }
+                                        onHoverExit {
+                                            if (hoveredPartState.get() == "blade") {
+                                                hoveredPartState.set(null)
+                                            }
+                                        }
+                                    }
+                                    part(id = "core") {
+                                        if (headless) {
+                                            model(Key.key("velia", "demo/${currentSelected.id}_core"))
+                                        } else {
+                                            item(currentSelected.coreMaterial)
+                                        }
+                                        translate(-0.72f, -0.52f, 0.15f)
+                                        scale(0.55f)
+                                        hitbox(Vec3.of(1.30f, 1.30f, 1.30f))
+                                        hoverOutline(Rgba.hex(0x4AA8FF), 2f)
+                                        onHoverEnter { hoveredPartState.set("core") }
+                                        onHoverExit {
+                                            if (hoveredPartState.get() == "core") {
+                                                hoveredPartState.set(null)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val currentPart = activePart
+                    if (currentSelected != null && currentPart != null) {
+                        val isCore = currentPart == "core"
                         val title = if (isCore) "핵심 재료" else "무기 본체"
-                        val desc = if (isCore) selected.coreDesc else selected.bladeDesc
-                        OverlayPortal.of(
-                            Callout.builder(
-                                ProjectedAnchor.modelPart("inspect-model", activePart),
-                                Box.builder()
-                                    .modifier(
-                                        Modifier.empty().width(Length.px(210f))
-                                            .padding(10f)
-                                            .rounded(8f)
-                                            .background(Rgba.hex(0x0D1528, 0.94f))
-                                            .border(Border.of(1f, accent)),
-                                    )
-                                    .child(
-                                        Flex.columnBuilder()
-                                            .gap(4f)
-                                            .child(Text.of(Component.text(title, NamedTextColor.WHITE, TextDecoration.BOLD)).fontSize(14f))
-                                            .child(Text.of(Component.text(desc, NamedTextColor.GRAY)).fontSize(12f))
-                                            .build(),
-                                    )
-                                    .build(),
-                            )
-                                .offset(Vec2.of(90f, -14f))
-                                .dot(accent, 4f)
-                                .line(accent, 1.5f)
-                                .build(),
-                        )
-                    } else {
-                        Element.empty()
-                    },
-                )
-                .build()
-        })
-            .viewport(Viewport(1920f, 1080f, 0f))
-            .backdrop(BackdropConfig.builder().blurRadius(6f).vignetteStrength(0.65f).fadeTicks(4).build())
-            .input(InputConfig.builder().closeOnSneak(true).lockMovement(true).hideFirstPersonHand(true).dragUsesItemUsePacket(true).build())
-            .build()
+                        val desc = if (isCore) currentSelected.coreDesc else currentSelected.bladeDesc
+                        overlayPortal {
+                            callout(
+                                anchor = ProjectedAnchor.modelPart("inspect-model", currentPart),
+                                offset = Vec2.of(90f, -14f),
+                                dotColor = accent,
+                                dotRadius = 4f,
+                                lineColor = accent,
+                                lineWidth = 1.5f,
+                            ) {
+                                box(
+                                    modifier = modifier {
+                                        width(210.px)
+                                        padding(10f)
+                                        rounded(8f)
+                                        background(Rgba.hex(0x0D1528, 0.94f))
+                                        border(1f, accent)
+                                    },
+                                ) {
+                                    column(gap = 4f) {
+                                        text(
+                                            Component.text(title, NamedTextColor.WHITE, TextDecoration.BOLD),
+                                            fontSize = 14f,
+                                        )
+                                        text(
+                                            Component.text(desc, NamedTextColor.GRAY),
+                                            fontSize = 12f,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun buildWeapons(): List<WeaponEntry> {

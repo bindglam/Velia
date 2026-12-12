@@ -8,6 +8,7 @@ plugins {
 
 dependencies {
     compileOnly(project(":api"))
+    implementation(project(":dsl"))
     testImplementation(project(":api"))
     testImplementation(project(":core"))
     testImplementation(testFixtures(project(":core")))
