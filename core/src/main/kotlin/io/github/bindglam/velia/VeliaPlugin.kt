@@ -2,6 +2,7 @@ package io.github.bindglam.velia
 
 import com.mojang.brigadier.Command
 import io.github.bindglam.velia.demo.ReactorStudioDemoApp
+import io.github.bindglam.velia.demo.ShopDemoApp
 import io.github.bindglam.velia.demo.WeaponsDemoApp
 import io.github.bindglam.velia.minecraft.MinecraftInputListener
 import io.github.bindglam.velia.minecraft.MinecraftRenderBackend
@@ -115,6 +116,18 @@ class VeliaPlugin : Velia, JavaPlugin() {
                                     uiManager.open(player, ReactorStudioDemoApp.create())
                                     Command.SINGLE_SUCCESS
                                 },
+                        )
+                        .then(
+                            Commands.literal("shop")
+                                .executes { ctx ->
+                                    val player = ctx.source.executor as? Player
+                                    if (player == null) {
+                                        ctx.source.sender.sendMessage(Component.text("Players only.", NamedTextColor.RED))
+                                        return@executes Command.SINGLE_SUCCESS
+                                    }
+                                    uiManager.open(player, ShopDemoApp.create())
+                                    Command.SINGLE_SUCCESS
+                                },
                         ),
                 )
                 .then(
@@ -126,6 +139,18 @@ class VeliaPlugin : Velia, JavaPlugin() {
                                 return@executes Command.SINGLE_SUCCESS
                             }
                             uiManager.open(player, ReactorStudioDemoApp.create())
+                            Command.SINGLE_SUCCESS
+                        },
+                )
+                .then(
+                    Commands.literal("shop")
+                        .executes { ctx ->
+                            val player = ctx.source.executor as? Player
+                            if (player == null) {
+                                ctx.source.sender.sendMessage(Component.text("Players only.", NamedTextColor.RED))
+                                return@executes Command.SINGLE_SUCCESS
+                            }
+                            uiManager.open(player, ShopDemoApp.create())
                             Command.SINGLE_SUCCESS
                         },
                 )
