@@ -31,6 +31,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -492,7 +493,7 @@ class MinecraftRenderBackend(
                 val targetCharIsoH = prim.fontSize() / (viewport.logicalHeight() * 0.5f)
                 val textScale = max(0.01f, targetCharIsoH / 0.225f)
                 val isoW = b.width() / (viewport.logicalHeight() * 0.5f)
-                val lineWidthPx = max(140, (isoW / textScale * 40f * 1.45f).toInt())
+                val lineWidthPx = max(1, ceil(isoW.toDouble() / textScale.toDouble() * 40.0).toInt())
                 val alphaByte = (prim.opacity().coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
 
                 val entity = ensureTextDisplay(state, id, removedEntityIds, touchedEntities)

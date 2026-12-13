@@ -4,6 +4,7 @@ import io.github.bindglam.velia.geometry.Size2D
 import io.github.bindglam.velia.layout.TextMeasurement
 import io.github.bindglam.velia.layout.TextMetricsProvider
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import kotlin.math.ceil
@@ -17,106 +18,168 @@ class DefaultTextMetricsProvider : TextMetricsProvider {
         lineHeight: Float,
         maxWidth: Float,
     ): TextMeasurement {
-        val plain = PlainTextComponentSerializer.plainText().serialize(text)
         val effectiveLineHeight = if (lineHeight > 0f) lineHeight else fontSize * 1.25f
+        val buffer = StyledCodePointBuffer()
+        appendComponent(text, inheritedBold = false, buffer = buffer)
 
-        if (plain.isEmpty()) {
+        val length = buffer.size
+        if (length == 0 || fontSize <= 0f) {
             return TextMeasurement(Size2D.of(0f, effectiveLineHeight), 1)
         }
 
-        val isBold = text.hasDecoration(TextDecoration.BOLD)
-        val lines = wrapLines(plain, fontSize, isBold, maxWidth)
-        var maxLineWidth = 0f
-        for (line in lines) {
-            val w = measureLineWidth(line, fontSize, isBold)
-            if (w > maxLineWidth) {
-                maxLineWidth = w
-            }
-        }
-        val clampedWidth = if (maxWidth.isFinite()) minOf(maxLineWidth, maxWidth) else maxLineWidth
-        val totalHeight = max(1, lines.size) * effectiveLineHeight
-        return TextMeasurement(Size2D.of(ceil(clampedWidth), ceil(totalHeight)), max(1, lines.size))
-    }
+        val pxScale = fontSize / MinecraftFontMetrics.LINE_HEIGHT_PX
+        var maxLinePx = 0f
+        var lineCount = 0
 
-    private fun measureLineWidth(line: String, fontSize: Float, isBold: Boolean): Float {
-        if (line.isEmpty()) return 0f
-        var total = 0f
-        for (ch in line) {
-            total += when {
-                ch == ' ' -> fontSize * 0.44f
-                ch in "il.,:;|!'" -> fontSize * (if (isBold) 0.44f else 0.33f)
-                ch in "Itfk()[]·" -> fontSize * (if (isBold) 0.61f else 0.50f)
-                ch in "mwMW@#—" -> fontSize * (if (isBold) 0.86f else 0.75f)
-                ch.code > 0x2E80 -> fontSize * 1.0f
-                else -> fontSize * (if (isBold) 0.78f else 0.67f)
-            }
-        }
-        return total
-    }
-
-    private fun wrapLines(text: String, fontSize: Float, isBold: Boolean, maxWidth: Float): List<String> {
-        val paragraphs = text.split('\n')
         if (!maxWidth.isFinite() || maxWidth <= 0f) {
-            return paragraphs
-        }
-
-        val result = mutableListOf<String>()
-        for (paragraph in paragraphs) {
-            if (paragraph.isEmpty()) {
-                result.add("")
-                continue
-            }
-            if (measureLineWidth(paragraph, fontSize, isBold) <= maxWidth) {
-                result.add(paragraph)
-                continue
-            }
-
-            val words = paragraph.split(' ')
-            val current = StringBuilder()
-            for (word in words) {
-                if (current.isEmpty()) {
-                    if (measureLineWidth(word, fontSize, isBold) <= maxWidth) {
-                        current.append(word)
-                    } else {
-                        breakWordByChar(word, fontSize, isBold, maxWidth, result, current)
-                    }
+            var currentWidthPx = 0f
+            for (i in 0 until length) {
+                val cp = buffer.codePoint(i)
+                if (cp == NEWLINE_CP) {
+                    maxLinePx = max(maxLinePx, currentWidthPx)
+                    lineCount++
+                    currentWidthPx = 0f
                 } else {
-                    val candidate = "$current $word"
-                    if (measureLineWidth(candidate, fontSize, isBold) <= maxWidth) {
-                        current.append(' ').append(word)
-                    } else {
-                        result.add(current.toString())
-                        current.setLength(0)
-                        if (measureLineWidth(word, fontSize, isBold) <= maxWidth) {
-                            current.append(word)
-                        } else {
-                            breakWordByChar(word, fontSize, isBold, maxWidth, result, current)
-                        }
-                    }
+                    currentWidthPx += MinecraftFontMetrics.advancePx(cp, buffer.bold(i))
                 }
             }
-            if (current.isNotEmpty()) {
-                result.add(current.toString())
+            maxLinePx = max(maxLinePx, currentWidthPx)
+            lineCount++
+        } else {
+            val maxWidthPx = max(1.0f, maxWidth / pxScale)
+            var start = 0
+            var endedWithNewline = false
+
+            while (start < length) {
+                var currentWidthPx = 0f
+                var hadNonZeroWidthChar = false
+                var lastSpaceIdx = -1
+                var widthBeforeLastSpacePx = 0f
+                var brokeAtNewline = false
+                var wrapped = false
+
+                var i = start
+                while (i < length) {
+                    val cp = buffer.codePoint(i)
+                    val bold = buffer.bold(i)
+                    if (cp == NEWLINE_CP) {
+                        maxLinePx = max(maxLinePx, currentWidthPx)
+                        lineCount++
+                        start = i + 1
+                        brokeAtNewline = true
+                        wrapped = true
+                        break
+                    }
+                    if (cp == SPACE_CP) {
+                        lastSpaceIdx = i
+                        widthBeforeLastSpacePx = currentWidthPx
+                    }
+
+                    val charW = MinecraftFontMetrics.advancePx(cp, bold)
+                    val nextWidthPx = currentWidthPx + charW
+                    if (hadNonZeroWidthChar && nextWidthPx > maxWidthPx) {
+                        if (lastSpaceIdx != -1) {
+                            maxLinePx = max(maxLinePx, widthBeforeLastSpacePx)
+                            lineCount++
+                            start = lastSpaceIdx + 1
+                        } else {
+                            maxLinePx = max(maxLinePx, currentWidthPx)
+                            lineCount++
+                            start = i
+                        }
+                        wrapped = true
+                        break
+                    }
+
+                    currentWidthPx = nextWidthPx
+                    if (charW != 0f) {
+                        hadNonZeroWidthChar = true
+                    }
+                    i++
+                }
+
+                if (!wrapped) {
+                    maxLinePx = max(maxLinePx, currentWidthPx)
+                    lineCount++
+                    endedWithNewline = false
+                    break
+                } else {
+                    endedWithNewline = brokeAtNewline
+                }
+            }
+
+            if (endedWithNewline) {
+                lineCount++
             }
         }
-        return result
+
+        val measuredWidth = maxLinePx * pxScale
+        val clampedWidth = if (maxWidth.isFinite()) minOf(measuredWidth, maxWidth) else measuredWidth
+        val finalLineCount = max(1, lineCount)
+        val totalHeight = finalLineCount * effectiveLineHeight
+        return TextMeasurement(Size2D.of(ceil(clampedWidth), ceil(totalHeight)), finalLineCount)
     }
 
-    private fun breakWordByChar(
-        word: String,
-        fontSize: Float,
-        isBold: Boolean,
-        maxWidth: Float,
-        outLines: MutableList<String>,
-        current: StringBuilder,
+    private fun appendComponent(
+        component: Component,
+        inheritedBold: Boolean,
+        buffer: StyledCodePointBuffer,
     ) {
-        for (ch in word) {
-            val next = current.toString() + ch
-            if (current.isNotEmpty() && measureLineWidth(next, fontSize, isBold) > maxWidth) {
-                outLines.add(current.toString())
-                current.setLength(0)
-            }
-            current.append(ch)
+        val effectiveBold = when (component.decoration(TextDecoration.BOLD)) {
+            TextDecoration.State.TRUE -> true
+            TextDecoration.State.FALSE -> false
+            TextDecoration.State.NOT_SET -> inheritedBold
         }
+
+        if (component is TextComponent) {
+            appendString(component.content(), effectiveBold, buffer)
+        } else {
+            val ownText = PlainTextComponentSerializer.plainText().serialize(component.children(emptyList()))
+            appendString(ownText, effectiveBold, buffer)
+        }
+
+        for (child in component.children()) {
+            appendComponent(child, effectiveBold, buffer)
+        }
+    }
+
+    private fun appendString(
+        text: String,
+        bold: Boolean,
+        buffer: StyledCodePointBuffer,
+    ) {
+        var offset = 0
+        while (offset < text.length) {
+            val cp = Character.codePointAt(text, offset)
+            buffer.add(cp, bold)
+            offset += Character.charCount(cp)
+        }
+    }
+
+    private class StyledCodePointBuffer(initialCapacity: Int = 64) {
+        private var codePoints = IntArray(initialCapacity)
+        private var boldFlags = BooleanArray(initialCapacity)
+        var size: Int = 0
+            private set
+
+        fun add(codePoint: Int, bold: Boolean) {
+            if (size == codePoints.size) {
+                val newCap = codePoints.size * 2
+                codePoints = codePoints.copyOf(newCap)
+                boldFlags = boldFlags.copyOf(newCap)
+            }
+            codePoints[size] = codePoint
+            boldFlags[size] = bold
+            size++
+        }
+
+        fun codePoint(index: Int): Int = codePoints[index]
+
+        fun bold(index: Int): Boolean = boldFlags[index]
+    }
+
+    private companion object {
+        const val NEWLINE_CP: Int = '\n'.code
+        const val SPACE_CP: Int = ' '.code
     }
 }

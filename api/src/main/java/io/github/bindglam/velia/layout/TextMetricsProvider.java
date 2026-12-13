@@ -4,9 +4,9 @@ import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Provides logical text bounds measurement for Adventure {@link Component} instances using heuristic width calculation without {@code java.awt.Font} or AWT dependencies.
+ * Provides logical text bounds measurement for Adventure {@link Component} instances using bundled Minecraft font glyph metrics without {@code java.awt.Font} or AWT dependencies.
  *
- * <p>{@code java.awt.Font}나 AWT 의존성 없이 휴리스틱 너비 계산을 사용하여 Adventure {@link Component}의 논리 텍스트 경계를 측정하는 인터페이스입니다.</p>
+ * <p>{@code java.awt.Font}나 AWT 의존성 없이 번들된 마인크래프트 글꼴 글리프 메트릭을 사용하여 Adventure {@link Component}의 논리 텍스트 경계를 측정하는 인터페이스입니다.</p>
  */
 public interface TextMetricsProvider {
     /**
