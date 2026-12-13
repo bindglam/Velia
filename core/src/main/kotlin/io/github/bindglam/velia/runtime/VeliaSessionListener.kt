@@ -7,13 +7,30 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerRespawnEvent
 
 class VeliaSessionListener(
     private val uiManager: UiManager,
     private val onPlayerDeath: (Player, PlayerDeathEvent) -> Unit = { _, _ -> },
     private val onAfterSessionCleanup: (Player) -> Unit = {},
+    private val onClearStaleBackdrop: (Player) -> Unit = {},
 ) : Listener {
+
+    @EventHandler
+    fun onJoin(event: PlayerJoinEvent) {
+        if (!uiManager.hasOpenSession(event.player)) {
+            onClearStaleBackdrop(event.player)
+        }
+    }
+
+    @EventHandler
+    fun onRespawn(event: PlayerRespawnEvent) {
+        if (!uiManager.hasOpenSession(event.player)) {
+            onClearStaleBackdrop(event.player)
+        }
+    }
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {

@@ -582,6 +582,7 @@ class FakeDisplayTest {
                 "getEyeLocation" -> eyeLoc
                 "getInventory" -> inventoryProxy
                 "getVelocity" -> org.bukkit.util.Vector(0.0, 0.0, 0.0)
+                "getFallDistance" -> 0f
                 "getScheduler" -> schedulerProxy
                 "isValid" -> true
                 "setRotation" -> null
@@ -691,6 +692,8 @@ class FakeDisplayTest {
                     ) { _, blockMethod, _ ->
                         when (blockMethod.name) {
                             "getCollisionShape" -> shape
+                            "getType" -> if (by == 63) org.bukkit.Material.STONE else org.bukkit.Material.AIR
+                            "getBlockData" -> null
                             "isLiquid" -> false
                             "getX" -> bx
                             "getY" -> by
@@ -731,6 +734,7 @@ class FakeDisplayTest {
                 "getEyeLocation" -> currentLoc.clone().apply { y += eyeOffset }
                 "getInventory" -> inventoryProxy
                 "getVelocity" -> org.bukkit.util.Vector(0.0, 0.0, 0.0)
+                "getFallDistance" -> 0f
                 "getGameMode" -> org.bukkit.GameMode.SURVIVAL
                 "getActivePotionEffects" -> emptyList<org.bukkit.potion.PotionEffect>()
                 "isValid" -> true
@@ -819,5 +823,388 @@ class FakeDisplayTest {
 
         backend.unmount(sessionProxy)
         assertTrue(scheduledCancelled)
+    }
+
+    @Test
+    fun `MinecraftRenderBackend unmount removes backdrop postEffect and restores heldSlot when player is dead`() {
+        val transport = RecordingTransport()
+        val worldProxy = Proxy.newProxyInstance(
+            World::class.java.classLoader,
+            arrayOf(World::class.java),
+        ) { _, _, _ -> null } as World
+
+        val effects = linkedSetOf<Key>()
+        val effectEvents = mutableListOf<String>()
+        val postEffectsProxy = Proxy.newProxyInstance(
+            io.papermc.paper.entity.PlayerPostEffects::class.java.classLoader,
+            arrayOf(io.papermc.paper.entity.PlayerPostEffects::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "add" -> effects.add(args[0] as Key).also { effectEvents += "add:${args[0]}" }
+                "remove" -> effects.remove(args[0] as Key).also { effectEvents += "remove:${args[0]}" }
+                "clear" -> effects.clear().let { true }.also { effectEvents += "clear" }
+                "update" -> null.also { effectEvents += "update" }
+                "values" -> effects.toList()
+                else -> null
+            }
+        } as io.papermc.paper.entity.PlayerPostEffects
+
+        var heldSlot = 4
+        val inventoryProxy = Proxy.newProxyInstance(
+            PlayerInventory::class.java.classLoader,
+            arrayOf(PlayerInventory::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHeldItemSlot" -> heldSlot
+                "setHeldItemSlot" -> {
+                    heldSlot = args[0] as Int
+                    null
+                }
+                else -> null
+            }
+        } as PlayerInventory
+
+        val schedulerProxy = Proxy.newProxyInstance(
+            io.papermc.paper.threadedregions.scheduler.EntityScheduler::class.java.classLoader,
+            arrayOf(io.papermc.paper.threadedregions.scheduler.EntityScheduler::class.java),
+        ) { _, _, _ -> null } as io.papermc.paper.threadedregions.scheduler.EntityScheduler
+
+        var playerAlive = true
+        var rotationCalls = 0
+        val playerUuid = UUID.randomUUID()
+        val baseLoc = Location(worldProxy, 10.5, 64.0, -3.25, 45f, 10f)
+        val eyeLoc = Location(worldProxy, 10.5, 65.62, -3.25, 45f, 10f)
+        lateinit var playerProxy: Player
+        playerProxy = Proxy.newProxyInstance(
+            Player::class.java.classLoader,
+            arrayOf(Player::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getUniqueId" -> playerUuid
+                "getName" -> "DeathBackdropTester"
+                "getEntityId" -> 999
+                "getLocation" -> baseLoc
+                "getEyeLocation" -> eyeLoc
+                "getInventory" -> inventoryProxy
+                "getVelocity" -> org.bukkit.util.Vector(0.0, 0.0, 0.0)
+                "getFallDistance" -> 0f
+                "getScheduler" -> schedulerProxy
+                "postEffects" -> postEffectsProxy
+                "isValid" -> playerAlive
+                "isDead" -> !playerAlive
+                "setRotation" -> {
+                    rotationCalls++
+                    null
+                }
+                "equals" -> args != null && args[0] === playerProxy
+                "hashCode" -> playerUuid.hashCode()
+                else -> null
+            }
+        } as Player
+
+        val pluginProxy = Proxy.newProxyInstance(
+            Plugin::class.java.classLoader,
+            arrayOf(Plugin::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getLogger" -> java.util.logging.Logger.getLogger("FakeDisplayDeathTest")
+                else -> null
+            }
+        } as Plugin
+
+        val app = UiApp.builder("death-backdrop-test", View { Box.empty() })
+            .input(InputConfig.builder().hideFirstPersonHand(false).dragUsesItemUsePacket(false).build())
+            .backdrop(BackdropConfig.DEFAULT)
+            .build()
+        val sessionId = UUID.randomUUID()
+        val sessionProxy = Proxy.newProxyInstance(
+            UiSession::class.java.classLoader,
+            arrayOf(UiSession::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "sessionId" -> sessionId
+                "player" -> playerProxy
+                "app" -> app
+                "isOpen" -> playerAlive
+                "runSync" -> {
+                    (args[0] as Runnable).run()
+                    null
+                }
+                else -> null
+            }
+        } as UiSession
+
+        val backend = MinecraftRenderBackend(plugin = pluginProxy, transport = transport)
+        backend.mount(sessionProxy)
+        assertTrue(effects.contains(MinecraftRenderBackend.BACKDROP_POST_EFFECT))
+        assertEquals(listOf("add:${MinecraftRenderBackend.BACKDROP_POST_EFFECT}", "update"), effectEvents)
+
+        effectEvents.clear()
+        heldSlot = 2
+        playerAlive = false
+        backend.unmount(sessionProxy)
+
+        assertFalse(effects.contains(MinecraftRenderBackend.BACKDROP_POST_EFFECT))
+        assertEquals(listOf("remove:${MinecraftRenderBackend.BACKDROP_POST_EFFECT}", "update"), effectEvents)
+        assertEquals(4, heldSlot)
+        assertEquals(0, rotationCalls)
+    }
+
+    @Test
+    fun `MinecraftRenderBackend clearStaleBackdrop only updates when velia backdrop is present`() {
+        val transport = RecordingTransport()
+        val otherEffect = Key.key("minecraft", "creeper")
+        val effects = linkedSetOf(otherEffect, MinecraftRenderBackend.BACKDROP_POST_EFFECT)
+        var updateCount = 0
+        val postEffectsProxy = Proxy.newProxyInstance(
+            io.papermc.paper.entity.PlayerPostEffects::class.java.classLoader,
+            arrayOf(io.papermc.paper.entity.PlayerPostEffects::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "remove" -> effects.remove(args[0] as Key)
+                "update" -> {
+                    updateCount++
+                    null
+                }
+                else -> null
+            }
+        } as io.papermc.paper.entity.PlayerPostEffects
+
+        val worldProxy = Proxy.newProxyInstance(
+            World::class.java.classLoader,
+            arrayOf(World::class.java),
+        ) { _, _, _ -> null } as World
+        val playerUuid = UUID.randomUUID()
+        val loc = Location(worldProxy, 0.0, 64.0, 0.0)
+        val playerProxy = Proxy.newProxyInstance(
+            Player::class.java.classLoader,
+            arrayOf(Player::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getUniqueId" -> playerUuid
+                "getName" -> "StaleBackdropTester"
+                "postEffects" -> postEffectsProxy
+                "getLocation" -> loc
+                else -> null
+            }
+        } as Player
+
+        val pluginProxy = Proxy.newProxyInstance(
+            Plugin::class.java.classLoader,
+            arrayOf(Plugin::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getLogger" -> java.util.logging.Logger.getLogger("FakeDisplayStaleTest")
+                else -> null
+            }
+        } as Plugin
+
+        val backend = MinecraftRenderBackend(plugin = pluginProxy, transport = transport)
+        backend.clearStaleBackdrop(playerProxy)
+        assertEquals(setOf(otherEffect), effects)
+        assertEquals(1, updateCount)
+
+        // Second call has no Velia backdrop left, so update() must not be emitted unnecessarily.
+        backend.clearStaleBackdrop(playerProxy)
+        assertEquals(1, updateCount)
+
+        var sessionOpen = false
+        var staleClearedCalls = 0
+        val uiManagerProxy = Proxy.newProxyInstance(
+            io.github.bindglam.velia.runtime.UiManager::class.java.classLoader,
+            arrayOf(io.github.bindglam.velia.runtime.UiManager::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "hasOpenSession" -> sessionOpen
+                else -> null
+            }
+        } as io.github.bindglam.velia.runtime.UiManager
+
+        val listener = io.github.bindglam.velia.runtime.VeliaSessionListener(
+            uiManager = uiManagerProxy,
+            onClearStaleBackdrop = { staleClearedCalls++ },
+        )
+        listener.onJoin(org.bukkit.event.player.PlayerJoinEvent(playerProxy, Component.empty() as Component?))
+        listener.onRespawn(org.bukkit.event.player.PlayerRespawnEvent(playerProxy, loc, false))
+        assertEquals(2, staleClearedCalls)
+
+        sessionOpen = true
+        listener.onJoin(org.bukkit.event.player.PlayerJoinEvent(playerProxy, Component.empty() as Component?))
+        listener.onRespawn(org.bukkit.event.player.PlayerRespawnEvent(playerProxy, loc, false))
+        assertEquals(2, staleClearedCalls)
+    }
+
+    @Test
+    fun `MinecraftRenderBackend tickGravity tracks fall distance applies damage on landing and preserves midair unmount fall`() {
+        val transport = RecordingTransport()
+        val worldProxy = Proxy.newProxyInstance(
+            World::class.java.classLoader,
+            arrayOf(World::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getMinHeight" -> -64
+                "isChunkLoaded" -> true
+                "getBlockAt" -> {
+                    val (bx, by, bz) = if (args.size == 1 && args[0] is Location) {
+                        val l = args[0] as Location
+                        Triple(l.blockX, l.blockY, l.blockZ)
+                    } else {
+                        Triple(args[0] as Int, args[1] as Int, args[2] as Int)
+                    }
+                    val boxes = if (by == 63) {
+                        listOf(org.bukkit.util.BoundingBox(0.0, 0.0, 0.0, 1.0, 1.0, 1.0))
+                    } else {
+                        emptyList()
+                    }
+                    val shape = Proxy.newProxyInstance(
+                        org.bukkit.util.VoxelShape::class.java.classLoader,
+                        arrayOf(org.bukkit.util.VoxelShape::class.java),
+                    ) { _, shapeMethod, _ ->
+                        when (shapeMethod.name) {
+                            "getBoundingBoxes" -> boxes
+                            else -> null
+                        }
+                    } as org.bukkit.util.VoxelShape
+                    Proxy.newProxyInstance(
+                        org.bukkit.block.Block::class.java.classLoader,
+                        arrayOf(org.bukkit.block.Block::class.java),
+                    ) { _, blockMethod, _ ->
+                        when (blockMethod.name) {
+                            "getCollisionShape" -> shape
+                            "getType" -> if (by == 63) org.bukkit.Material.STONE else org.bukkit.Material.AIR
+                            "getBlockData" -> null
+                            "isLiquid" -> false
+                            "getX" -> bx
+                            "getY" -> by
+                            "getZ" -> bz
+                            else -> false
+                        }
+                    } as org.bukkit.block.Block
+                }
+                else -> null
+            }
+        } as World
+
+        val inventoryProxy = Proxy.newProxyInstance(
+            PlayerInventory::class.java.classLoader,
+            arrayOf(PlayerInventory::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getHeldItemSlot" -> 0
+                else -> null
+            }
+        } as PlayerInventory
+
+        val playerUuid = UUID.randomUUID()
+        var currentLoc = Location(worldProxy, 0.5, 74.0, 0.5)
+        var fallDistanceProp = 0f
+        var velocityProp = org.bukkit.util.Vector(0.0, 0.0, 0.0)
+        lateinit var playerProxy: Player
+        playerProxy = Proxy.newProxyInstance(
+            Player::class.java.classLoader,
+            arrayOf(Player::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getUniqueId" -> playerUuid
+                "getName" -> "FallDamageTester"
+                "getEntityId" -> 1234
+                "getLocation" -> currentLoc.clone()
+                "getEyeLocation" -> currentLoc.clone().apply { y += 1.62 }
+                "getInventory" -> inventoryProxy
+                "getVelocity" -> velocityProp
+                "setVelocity" -> {
+                    velocityProp = args[0] as org.bukkit.util.Vector
+                    null
+                }
+                "getFallDistance" -> fallDistanceProp
+                "setFallDistance" -> {
+                    fallDistanceProp = args[0] as Float
+                    null
+                }
+                "getGameMode" -> org.bukkit.GameMode.SURVIVAL
+                "getActivePotionEffects" -> emptyList<org.bukkit.potion.PotionEffect>()
+                "isValid" -> true
+                "isDead", "isFlying", "isInsideVehicle", "isInWater", "isInLava" -> false
+                "teleport" -> {
+                    currentLoc = (args[0] as Location).clone()
+                    true
+                }
+                "setRotation" -> null
+                "equals" -> args != null && args[0] === playerProxy
+                "hashCode" -> playerUuid.hashCode()
+                else -> null
+            }
+        } as Player
+
+        val pluginProxy = Proxy.newProxyInstance(
+            Plugin::class.java.classLoader,
+            arrayOf(Plugin::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getLogger" -> java.util.logging.Logger.getLogger("FakeDisplayFallTest")
+                else -> null
+            }
+        } as Plugin
+
+        val app = UiApp.builder("fall-damage-test", View { Box.empty() })
+            .input(InputConfig.builder().hideFirstPersonHand(false).dragUsesItemUsePacket(false).build())
+            .backdrop(BackdropConfig.NONE)
+            .build()
+
+        fun newSessionProxy(sessionId: UUID): UiSession = Proxy.newProxyInstance(
+            UiSession::class.java.classLoader,
+            arrayOf(UiSession::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "sessionId" -> sessionId
+                "player" -> playerProxy
+                "app" -> app
+                "isOpen" -> true
+                "runSync" -> {
+                    (args[0] as Runnable).run()
+                    null
+                }
+                else -> null
+            }
+        } as UiSession
+
+        val recordedLandings = mutableListOf<Pair<Double, UiGravityPhysics.LandingModifier>>()
+        var scheduledTick: (() -> Unit)? = null
+        val backend = MinecraftRenderBackend(
+            plugin = pluginProxy,
+            transport = transport,
+            gravityScheduler = { _, task ->
+                scheduledTick = task
+                { }
+            },
+            fallDamageApplier = { _, dist, mod -> recordedLandings += dist to mod },
+        )
+
+        // 1. 10-block fall to stone floor -> fallDistance reaches 10.0, landing resets to 0f.
+        val s1 = newSessionProxy(UUID.randomUUID())
+        backend.mount(s1)
+        var ticks = 0
+        while (currentLoc.y > 64.0 + 1e-6 && ticks < 40) {
+            scheduledTick!!.invoke()
+            ticks++
+        }
+        assertEquals(64.0, currentLoc.y, 1e-6)
+        assertEquals(1, recordedLandings.size)
+        assertEquals(10.0, recordedLandings.single().first, 1e-5)
+        assertEquals(UiGravityPhysics.FallDamageKind.FALL, recordedLandings.single().second.kind)
+        assertEquals(0f, fallDistanceProp)
+        backend.unmount(s1)
+
+        // 2. Midair unmount preserves accumulated fallDistance and downward velocity on player.
+        currentLoc = Location(worldProxy, 0.5, 74.0, 0.5)
+        fallDistanceProp = 0f
+        velocityProp = org.bukkit.util.Vector(0.0, 0.0, 0.0)
+        val s2 = newSessionProxy(UUID.randomUUID())
+        backend.mount(s2)
+        repeat(5) { scheduledTick!!.invoke() }
+        assertTrue(fallDistanceProp > 0.5f)
+        backend.unmount(s2)
+        assertTrue(fallDistanceProp > 0.5f)
+        assertTrue(velocityProp.y < 0.0)
     }
 }

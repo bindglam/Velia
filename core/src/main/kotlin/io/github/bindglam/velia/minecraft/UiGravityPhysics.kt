@@ -1,5 +1,6 @@
 package io.github.bindglam.velia.minecraft
 
+import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.util.BoundingBox
 import kotlin.math.abs
@@ -14,8 +15,40 @@ internal object UiGravityPhysics {
     const val TERMINAL_VELOCITY: Double = -3.92
     const val EPSILON: Double = 1e-4
     const val VOID_FLOOR_MARGIN: Double = 64.0
+    const val DEFAULT_SAFE_FALL_DISTANCE: Double = 3.0
+    const val DEFAULT_FALL_DAMAGE_MULTIPLIER: Double = 1.0
+    const val FALL_POWER_EPSILON: Double = 1e-6
     private const val FLUSH_WALL_SKIN: Double = 1e-6
     private const val MOVE_THRESHOLD: Double = 1e-6
+
+    enum class FallDamageKind {
+        FALL,
+        STALAGMITE,
+    }
+
+    data class LandingModifier(
+        val distanceOffset: Double,
+        val damageMultiplier: Double,
+        val kind: FallDamageKind,
+    )
+
+    private val FALL_RESET_MATERIALS: Set<Material> = setOf(
+        Material.WATER,
+        Material.BUBBLE_COLUMN,
+        Material.COBWEB,
+        Material.POWDER_SNOW,
+        Material.SWEET_BERRY_BUSH,
+        Material.SCAFFOLDING,
+        Material.LADDER,
+        Material.VINE,
+        Material.TWISTING_VINES,
+        Material.TWISTING_VINES_PLANT,
+        Material.WEEPING_VINES,
+        Material.WEEPING_VINES_PLANT,
+        Material.CAVE_VINES,
+        Material.CAVE_VINES_PLANT,
+        Material.SLIME_BLOCK,
+    )
 
     data class GravityStepResult(
         val nextY: Double,
@@ -125,5 +158,37 @@ internal object UiGravityPhysics {
                 box.maxZ + oz,
             )
         }
+    }
+
+    fun resetsFallDistance(material: Material?): Boolean =
+        material != null && material in FALL_RESET_MATERIALS
+
+    fun landingModifierFor(
+        material: Material?,
+        isUpwardDripstoneTip: Boolean = false,
+    ): LandingModifier = when {
+        material == Material.SLIME_BLOCK -> LandingModifier(0.0, 0.0, FallDamageKind.FALL)
+        material == Material.HAY_BLOCK || material == Material.HONEY_BLOCK ->
+            LandingModifier(0.0, 0.2, FallDamageKind.FALL)
+        material != null && material.name.endsWith("_BED") ->
+            LandingModifier(0.0, 0.5, FallDamageKind.FALL)
+        material == Material.POINTED_DRIPSTONE && isUpwardDripstoneTip ->
+            LandingModifier(2.0, 2.0, FallDamageKind.STALAGMITE)
+        else -> LandingModifier(0.0, 1.0, FallDamageKind.FALL)
+    }
+
+    fun calculateFallDamage(
+        fallDistance: Double,
+        safeFallDistance: Double = DEFAULT_SAFE_FALL_DISTANCE,
+        fallDamageMultiplier: Double = DEFAULT_FALL_DAMAGE_MULTIPLIER,
+        landing: LandingModifier = LandingModifier(0.0, 1.0, FallDamageKind.FALL),
+    ): Double {
+        if (fallDistance <= 0.0 || landing.damageMultiplier <= 0.0 || fallDamageMultiplier <= 0.0) {
+            return 0.0
+        }
+        val power = (fallDistance + landing.distanceOffset + FALL_POWER_EPSILON) - safeFallDistance
+        if (power <= 0.0) return 0.0
+        val damage = floor(power * landing.damageMultiplier * fallDamageMultiplier).toInt()
+        return if (damage > 0) damage.toDouble() else 0.0
     }
 }

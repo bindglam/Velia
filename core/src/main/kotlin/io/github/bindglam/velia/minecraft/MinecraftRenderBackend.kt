@@ -14,9 +14,17 @@ import io.github.bindglam.velia.style.CornerRadius
 import io.github.bindglam.velia.style.TextAlign
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.GameMode
+import org.bukkit.GameRules
 import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.attribute.Attribute
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.type.Speleothem
+import org.bukkit.damage.DamageSource
+import org.bukkit.damage.DamageType
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
@@ -25,6 +33,7 @@ import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
+import org.bukkit.util.Vector
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import java.util.UUID
@@ -32,11 +41,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-class MinecraftRenderBackend(
+class MinecraftRenderBackend internal constructor(
     private val plugin: Plugin,
     private val rotationTracker: PointerRotationTracker? = null,
     private val transport: PacketDisplayTransport = PacketEventsDisplayTransport(plugin.logger),
@@ -46,6 +56,7 @@ class MinecraftRenderBackend(
         val handle = player.scheduler.runAtFixedRate(plugin, { _ -> task() }, null, 1L, 1L)
         handle?.let { { it.cancel() } }
     },
+    private val fallDamageApplier: (Player, Double, UiGravityPhysics.LandingModifier) -> Unit = ::applyBukkitFallDamage,
 ) : RenderBackend {
 
     private val metrics = DefaultTextMetricsProvider()
@@ -65,6 +76,8 @@ class MinecraftRenderBackend(
         val carrierInstalled: Boolean,
         val backdropActive: Boolean,
         val droppedHotbarOnDeath: AtomicBoolean,
+        val residualFallDistance: Float = 0f,
+        val residualVelocityY: Double = 0.0,
         val ran: AtomicBoolean = AtomicBoolean(false),
     )
 
@@ -77,6 +90,7 @@ class MinecraftRenderBackend(
         val savedLocation: Location,
         val anchorLocation: Location,
         var verticalVelocity: Double,
+        var accumulatedFallDistance: Double,
         @Volatile var cancelGravityTask: (() -> Unit)? = null,
         val savedSlot: Int,
         val savedHotbar: Array<ItemStack?>?,
@@ -165,6 +179,7 @@ class MinecraftRenderBackend(
         }
 
         val initialVerticalVelocity = min(0.0, player.velocity.y)
+        val initialFallDistance = max(0.0, player.fallDistance.toDouble())
         val state = VisualState(
             player = player,
             playerId = player.uniqueId,
@@ -174,6 +189,7 @@ class MinecraftRenderBackend(
             savedLocation = savedLocation,
             anchorLocation = anchorLocation,
             verticalVelocity = initialVerticalVelocity,
+            accumulatedFallDistance = initialFallDistance,
             savedSlot = savedSlot,
             savedHotbar = savedHotbar,
             carrierInstalled = installCarrier,
@@ -191,6 +207,9 @@ class MinecraftRenderBackend(
         val player = state.player
         if (!player.isValid || player.isDead || player.isFlying || player.gameMode == GameMode.SPECTATOR || player.isInsideVehicle) {
             state.verticalVelocity = 0.0
+            if (player.isFlying || player.gameMode == GameMode.SPECTATOR || player.isInsideVehicle) {
+                state.accumulatedFallDistance = 0.0
+            }
             return
         }
         val currentLocation = player.location
@@ -199,15 +218,27 @@ class MinecraftRenderBackend(
             return
         }
         val currentBlock = currentLocation.block
-        if (player.isInWater || player.isInLava || currentBlock.isLiquid || hasActiveEffect(player, LEVITATION_EFFECT_KEY)) {
+        if (player.isInWater || UiGravityPhysics.resetsFallDistance(currentBlock.type) || hasActiveEffect(player, LEVITATION_EFFECT_KEY)) {
             state.verticalVelocity = 0.0
+            state.accumulatedFallDistance = 0.0
+            player.fallDistance = 0f
+            return
+        }
+        if (player.isInLava || currentBlock.isLiquid) {
+            state.verticalVelocity = 0.0
+            state.accumulatedFallDistance *= 0.5
+            player.fallDistance = state.accumulatedFallDistance.toFloat()
             return
         }
 
         val slowFalling = hasActiveEffect(player, SLOW_FALLING_EFFECT_KEY)
+        if (slowFalling) {
+            state.accumulatedFallDistance = 0.0
+        }
+        val prevY = currentLocation.y
         val step = UiGravityPhysics.stepVertical(
             x = currentLocation.x,
-            y = currentLocation.y,
+            y = prevY,
             z = currentLocation.z,
             velocityY = state.verticalVelocity,
             minWorldY = world.minHeight,
@@ -216,27 +247,66 @@ class MinecraftRenderBackend(
             UiGravityPhysics.bukkitFloorBoxes(world, bx, by, bz)
         }
         state.verticalVelocity = step.nextVelocityY
-        if (!step.moved) return
 
-        val nextSeatY = step.nextY + SEAT_ANCHOR_Y_OFFSET
+        if (step.moved) {
+            if (!slowFalling && step.nextY < prevY) {
+                state.accumulatedFallDistance += (prevY - step.nextY)
+            }
+            val nextSeatY = step.nextY + SEAT_ANCHOR_Y_OFFSET
 
-        state.savedLocation.x = currentLocation.x
-        state.savedLocation.y = step.nextY
-        state.savedLocation.z = currentLocation.z
+            state.savedLocation.x = currentLocation.x
+            state.savedLocation.y = step.nextY
+            state.savedLocation.z = currentLocation.z
 
-        // Send virtual seat -> Bukkit player teleport while keeping cameraAnchor fixed at
-        // anchorLocation so screen-space ortho UI displays never drift vertically (entityPos - cameraPos == 0).
-        transport.teleportEntity(
-            player = player,
-            entityId = state.seatAnchor.entityId,
-            x = currentLocation.x,
-            y = nextSeatY,
-            z = currentLocation.z,
-            yaw = state.seatAnchor.yaw,
-            pitch = 0f,
-            onGround = step.onGround,
-        )
-        player.teleport(currentLocation.clone().apply { y = step.nextY })
+            // Send virtual seat -> Bukkit player teleport while keeping cameraAnchor fixed at
+            // anchorLocation so screen-space ortho UI displays never drift vertically (entityPos - cameraPos == 0).
+            transport.teleportEntity(
+                player = player,
+                entityId = state.seatAnchor.entityId,
+                x = currentLocation.x,
+                y = nextSeatY,
+                z = currentLocation.z,
+                yaw = state.seatAnchor.yaw,
+                pitch = 0f,
+                onGround = step.onGround,
+            )
+            player.teleport(currentLocation.clone().apply { y = step.nextY })
+
+            if (step.onGround) {
+                val fallDistance = state.accumulatedFallDistance
+                state.accumulatedFallDistance = 0.0
+                player.fallDistance = 0f
+                if (!slowFalling && fallDistance > 0.0) {
+                    val modifier = landingModifierAt(world, currentLocation.x, step.nextY, currentLocation.z)
+                    fallDamageApplier(player, fallDistance, modifier)
+                }
+            } else {
+                player.fallDistance = state.accumulatedFallDistance.toFloat()
+            }
+        } else if (step.onGround && state.accumulatedFallDistance > 0.0) {
+            val fallDistance = state.accumulatedFallDistance
+            state.accumulatedFallDistance = 0.0
+            player.fallDistance = 0f
+            if (!slowFalling) {
+                val modifier = landingModifierAt(world, currentLocation.x, currentLocation.y, currentLocation.z)
+                fallDamageApplier(player, fallDistance, modifier)
+            }
+        }
+    }
+
+    private fun landingModifierAt(world: World, x: Double, y: Double, z: Double): UiGravityPhysics.LandingModifier {
+        val bx = floor(x).toInt()
+        val by = floor(y - 0.2).toInt()
+        val bz = floor(z).toInt()
+        if (!world.isChunkLoaded(bx shr 4, bz shr 4)) {
+            return UiGravityPhysics.LandingModifier(0.0, 1.0, UiGravityPhysics.FallDamageKind.FALL)
+        }
+        val block = world.getBlockAt(bx, by, bz)
+        val speleothem = block.blockData as? Speleothem
+        val isUpwardDripstoneTip = speleothem != null &&
+            speleothem.verticalDirection == BlockFace.UP &&
+            (speleothem.thickness == Speleothem.Thickness.TIP || speleothem.thickness == Speleothem.Thickness.TIP_MERGE)
+        return UiGravityPhysics.landingModifierFor(block.type, isUpwardDripstoneTip)
     }
 
     private fun hasActiveEffect(player: Player, effectKey: Key): Boolean =
@@ -377,6 +447,8 @@ class MinecraftRenderBackend(
             carrierInstalled = state.carrierInstalled,
             backdropActive = state.backdropActive,
             droppedHotbarOnDeath = AtomicBoolean(state.droppedHotbarOnDeath),
+            residualFallDistance = state.accumulatedFallDistance.toFloat(),
+            residualVelocityY = state.verticalVelocity,
         )
         pendingSyncCleanups[player.uniqueId] = cleanup
         session.runSync {
@@ -395,13 +467,20 @@ class MinecraftRenderBackend(
         }
     }
 
+    fun clearStaleBackdrop(player: Player) {
+        val effects = player.postEffects()
+        if (effects.remove(BACKDROP_POST_EFFECT)) {
+            effects.update()
+        }
+    }
+
     private fun executeSyncCleanup(playerId: UUID, cleanup: PendingSyncCleanup) {
         if (!cleanup.ran.compareAndSet(false, true)) return
         pendingSyncCleanups.remove(playerId, cleanup)
 
         val player = cleanup.player
 
-        if (player.isValid) {
+        if (player.isValid || player.isDead) {
             if (cleanup.carrierInstalled && cleanup.savedHotbar != null) {
                 if (cleanup.droppedHotbarOnDeath.get()) {
                     for (slot in 0 until HOTBAR_SIZE) {
@@ -418,7 +497,15 @@ class MinecraftRenderBackend(
                 player.postEffects().remove(BACKDROP_POST_EFFECT)
                 player.postEffects().update()
             }
-            player.setRotation(cleanup.savedLocation.yaw, cleanup.savedLocation.pitch)
+            if (player.isValid) {
+                player.setRotation(cleanup.savedLocation.yaw, cleanup.savedLocation.pitch)
+                if (cleanup.residualFallDistance > 0f) {
+                    player.fallDistance = cleanup.residualFallDistance
+                }
+                if (cleanup.residualVelocityY < 0.0) {
+                    player.velocity = Vector(0.0, cleanup.residualVelocityY, 0.0)
+                }
+            }
         }
     }
 
@@ -816,5 +903,35 @@ class MinecraftRenderBackend(
         private const val CURSOR_ENTITY_ID = "__cursor__"
         private const val OUTLINE_SUFFIX = ":outline"
         private val ITEM_ORTHO_RIGHT_ROT: Quaternionf = Quaternionf().rotateY(Math.PI.toFloat())
+
+        @Suppress("DEPRECATION")
+        private fun applyBukkitFallDamage(
+            player: Player,
+            fallDistance: Double,
+            landing: UiGravityPhysics.LandingModifier,
+        ) {
+            if (fallDistance <= 0.0 || (Bukkit.getServer() as Any?) == null || player.isInvulnerable) return
+            val mode = player.gameMode
+            if (mode != GameMode.SURVIVAL && mode != GameMode.ADVENTURE) return
+            if (player.world.getGameRuleValue(GameRules.FALL_DAMAGE) == false) return
+
+            val safeFall = player.getAttribute(Attribute.SAFE_FALL_DISTANCE)?.value
+                ?: UiGravityPhysics.DEFAULT_SAFE_FALL_DISTANCE
+            val fallMultiplier = player.getAttribute(Attribute.FALL_DAMAGE_MULTIPLIER)?.value
+                ?: UiGravityPhysics.DEFAULT_FALL_DAMAGE_MULTIPLIER
+            val damage = UiGravityPhysics.calculateFallDamage(
+                fallDistance = fallDistance,
+                safeFallDistance = safeFall,
+                fallDamageMultiplier = fallMultiplier,
+                landing = landing,
+            )
+            if (damage <= 0.0) return
+
+            val damageType = when (landing.kind) {
+                UiGravityPhysics.FallDamageKind.STALAGMITE -> DamageType.STALAGMITE
+                UiGravityPhysics.FallDamageKind.FALL -> DamageType.FALL
+            }
+            player.damage(damage, DamageSource.builder(damageType).build())
+        }
     }
 }

@@ -1,5 +1,6 @@
 package io.github.bindglam.velia.minecraft
 
+import org.bukkit.Material
 import org.bukkit.util.BoundingBox
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -197,5 +198,43 @@ class UiGravityPhysicsTest {
         ) { _, _, _ -> emptyList() }
         assertFalse(stopped.moved)
         assertEquals(0.0, stopped.nextVelocityY, 1e-6)
+    }
+
+    @Test
+    fun `vanilla fall damage formula scales with fall distance and landing blocks`() {
+        assertEquals(0.0, UiGravityPhysics.calculateFallDamage(3.0), 1e-6)
+        assertEquals(1.0, UiGravityPhysics.calculateFallDamage(4.0), 1e-6)
+        assertEquals(20.0, UiGravityPhysics.calculateFallDamage(23.0), 1e-6)
+
+        val hay = UiGravityPhysics.landingModifierFor(Material.HAY_BLOCK)
+        assertEquals(4.0, UiGravityPhysics.calculateFallDamage(23.0, landing = hay), 1e-6)
+
+        val bed = UiGravityPhysics.landingModifierFor(Material.RED_BED)
+        assertEquals(10.0, UiGravityPhysics.calculateFallDamage(23.0, landing = bed), 1e-6)
+
+        val slime = UiGravityPhysics.landingModifierFor(Material.SLIME_BLOCK)
+        assertEquals(0.0, UiGravityPhysics.calculateFallDamage(50.0, landing = slime), 1e-6)
+
+        val stalagmite = UiGravityPhysics.landingModifierFor(Material.POINTED_DRIPSTONE, isUpwardDripstoneTip = true)
+        assertEquals(UiGravityPhysics.FallDamageKind.STALAGMITE, stalagmite.kind)
+        // floor((10 + 2 + 1e-6 - 3) * 2) = 18
+        assertEquals(18.0, UiGravityPhysics.calculateFallDamage(10.0, landing = stalagmite), 1e-6)
+
+        assertEquals(
+            6.0,
+            UiGravityPhysics.calculateFallDamage(10.0, safeFallDistance = 4.0, fallDamageMultiplier = 1.0),
+            1e-6,
+        )
+        assertEquals(
+            21.0,
+            UiGravityPhysics.calculateFallDamage(10.0, safeFallDistance = 3.0, fallDamageMultiplier = 3.0),
+            1e-6,
+        )
+
+        assertTrue(UiGravityPhysics.resetsFallDistance(Material.WATER))
+        assertTrue(UiGravityPhysics.resetsFallDistance(Material.COBWEB))
+        assertTrue(UiGravityPhysics.resetsFallDistance(Material.POWDER_SNOW))
+        assertTrue(UiGravityPhysics.resetsFallDistance(Material.SLIME_BLOCK))
+        assertFalse(UiGravityPhysics.resetsFallDistance(Material.STONE))
     }
 }

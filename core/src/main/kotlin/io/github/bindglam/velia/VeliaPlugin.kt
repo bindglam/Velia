@@ -80,6 +80,7 @@ class VeliaPlugin : Velia, JavaPlugin() {
                 uiManager = uiManager,
                 onPlayerDeath = { player, event -> renderBackend.prepareDeathClose(player, event) },
                 onAfterSessionCleanup = { player -> renderBackend.flushPendingSyncCleanup(player) },
+                onClearStaleBackdrop = { player -> renderBackend.clearStaleBackdrop(player) },
             ),
             this,
         )
