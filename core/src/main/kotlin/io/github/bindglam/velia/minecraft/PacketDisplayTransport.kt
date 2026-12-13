@@ -8,6 +8,8 @@ import com.github.retrooper.packetevents.wrapper.PacketWrapper
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerCamera
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
 import org.bukkit.entity.Player
 import java.util.UUID
@@ -31,6 +33,19 @@ interface PacketDisplayTransport {
     fun destroyEntities(player: Player, entityIds: IntArray)
 
     fun sendCamera(player: Player, targetEntityId: Int)
+
+    fun sendPassengers(player: Player, vehicleEntityId: Int, passengerEntityIds: IntArray)
+
+    fun teleportEntity(
+        player: Player,
+        entityId: Int,
+        x: Double,
+        y: Double,
+        z: Double,
+        yaw: Float,
+        pitch: Float,
+        onGround: Boolean = false,
+    )
 }
 
 class PacketEventsDisplayTransport(
@@ -72,6 +87,27 @@ class PacketEventsDisplayTransport(
 
     override fun sendCamera(player: Player, targetEntityId: Int) {
         send(player, WrapperPlayServerCamera(targetEntityId), "camera")
+    }
+
+    override fun sendPassengers(player: Player, vehicleEntityId: Int, passengerEntityIds: IntArray) {
+        send(player, WrapperPlayServerSetPassengers(vehicleEntityId, passengerEntityIds), "set passengers")
+    }
+
+    override fun teleportEntity(
+        player: Player,
+        entityId: Int,
+        x: Double,
+        y: Double,
+        z: Double,
+        yaw: Float,
+        pitch: Float,
+        onGround: Boolean,
+    ) {
+        send(
+            player,
+            WrapperPlayServerEntityTeleport(entityId, Location(x, y, z, yaw, pitch), onGround),
+            "teleport entity",
+        )
     }
 
     private fun send(player: Player, packet: PacketWrapper<*>, label: String) {

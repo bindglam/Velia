@@ -59,10 +59,13 @@ class PacketInputListenerTest {
         tracker.beginSession(playerId, session.sessionId(), initialYaw = 10f, initialPitch = 0f, pitchResetRequested = false)
         val before = session.cursorPosition()
 
-        listener.onRotationPacket(playerId, yaw = 15f, pitch = -3f)
+        assertTrue(listener.onRotationPacket(playerId, yaw = 15f, pitch = -3f))
         val after = session.cursorPosition()
         assertTrue(after.x() > before.x())
         assertTrue(after.y() < before.y())
+
+        session.close()
+        assertFalse(listener.onRotationPacket(playerId, yaw = 18f, pitch = -2f))
     }
 
     @Test
@@ -184,10 +187,11 @@ class PacketInputListenerTest {
         )
         val id = session.player().uniqueId
 
-        listener.onPlayerInputPacket(id, sneaking = false)
+        assertTrue(listener.onPlayerInputPacket(id, sneaking = false))
         assertTrue(session.isOpen())
 
-        listener.onPlayerInputPacket(id, sneaking = true)
+        assertTrue(listener.onPlayerInputPacket(id, sneaking = true))
         assertFalse(session.isOpen())
+        assertFalse(listener.onPlayerInputPacket(id, sneaking = true))
     }
 }

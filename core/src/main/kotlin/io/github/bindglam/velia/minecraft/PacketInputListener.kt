@@ -54,7 +54,9 @@ class PacketInputListener(
         when (event.packetType) {
             PacketType.Play.Client.PLAYER_ROTATION -> {
                 val packet = WrapperPlayClientPlayerRotation(event)
-                onRotationPacket(playerId, packet.yaw, packet.pitch)
+                if (onRotationPacket(playerId, packet.yaw, packet.pitch)) {
+                    event.isCancelled = true
+                }
             }
 
             PacketType.Play.Client.PLAYER_POSITION_AND_ROTATION -> {
@@ -101,7 +103,9 @@ class PacketInputListener(
 
             PacketType.Play.Client.PLAYER_INPUT -> {
                 val packet = WrapperPlayClientPlayerInput(event)
-                onPlayerInputPacket(playerId, packet.isShift)
+                if (onPlayerInputPacket(playerId, packet.isShift)) {
+                    event.isCancelled = true
+                }
             }
 
             PacketType.Play.Client.ATTACK,
@@ -116,12 +120,13 @@ class PacketInputListener(
         }
     }
 
-    internal fun onRotationPacket(playerId: UUID, yaw: Float, pitch: Float) {
-        val session = activeSession(playerId) ?: return
+    internal fun onRotationPacket(playerId: UUID, yaw: Float, pitch: Float): Boolean {
+        val session = activeSession(playerId) ?: return false
         val delta = rotationTracker.sample(playerId, session.sessionId(), yaw, pitch)
         if (delta != null) {
             session.enqueueInput { session.handlePointerDelta(delta) }
         }
+        return true
     }
 
     internal fun onHeldItemChangePacket(
@@ -206,12 +211,13 @@ class PacketInputListener(
         return true
     }
 
-    internal fun onPlayerInputPacket(playerId: UUID, sneaking: Boolean) {
-        val session = activeSession(playerId) ?: return
+    internal fun onPlayerInputPacket(playerId: UUID, sneaking: Boolean): Boolean {
+        val session = activeSession(playerId) ?: return false
         val prev = wasSneaking.put(playerId, sneaking) ?: false
         if (sneaking && !prev && session.app().input().closeOnSneak()) {
             session.enqueueInput { session.handleSneak() }
         }
+        return true
     }
 
     internal fun onAttackOrInteractEntityPacket(playerId: UUID): Boolean =

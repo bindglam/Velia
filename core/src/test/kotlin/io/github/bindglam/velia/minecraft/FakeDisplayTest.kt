@@ -16,16 +16,26 @@ import com.github.retrooper.packetevents.protocol.item.type.ItemTypes
 import com.github.retrooper.packetevents.protocol.player.ClientVersion
 import com.github.retrooper.packetevents.util.Quaternion4f
 import io.github.bindglam.velia.geometry.Rgba
+import io.github.bindglam.velia.runtime.BackdropConfig
+import io.github.bindglam.velia.runtime.InputConfig
+import io.github.bindglam.velia.runtime.UiApp
+import io.github.bindglam.velia.runtime.UiSession
 import io.github.bindglam.velia.style.Border
 import io.github.bindglam.velia.style.CornerRadius
+import io.github.bindglam.velia.ui.Box
+import io.github.bindglam.velia.ui.View
 import io.github.retrooper.packetevents.impl.netty.NettyManagerImpl
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import org.bukkit.Color
+import org.bukkit.Location
+import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.entity.TextDisplay
+import org.bukkit.inventory.PlayerInventory
+import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -91,11 +101,29 @@ class FakeDisplayTest {
         val targetEntityId: Int,
     )
 
+    private data class PassengersCall(
+        val vehicleEntityId: Int,
+        val passengerEntityIds: List<Int>,
+    )
+
+    private data class TeleportCall(
+        val entityId: Int,
+        val x: Double,
+        val y: Double,
+        val z: Double,
+        val yaw: Float,
+        val pitch: Float,
+        val onGround: Boolean,
+    )
+
     private class RecordingTransport : PacketDisplayTransport {
         val spawns = mutableListOf<SpawnCall>()
         val metadata = mutableListOf<MetadataCall>()
         val destroys = mutableListOf<DestroyCall>()
         val cameras = mutableListOf<CameraCall>()
+        val passengers = mutableListOf<PassengersCall>()
+        val teleports = mutableListOf<TeleportCall>()
+        val events = mutableListOf<String>()
 
         override fun spawnEntity(
             player: Player,
@@ -109,18 +137,42 @@ class FakeDisplayTest {
             pitch: Float,
         ) {
             spawns += SpawnCall(entityId, uuid, entityType, x, y, z, yaw, pitch)
+            events += "spawn:$entityId"
         }
 
         override fun sendMetadata(player: Player, entityId: Int, data: List<EntityData<*>>) {
             metadata += MetadataCall(entityId, data.toList())
+            events += "metadata:$entityId"
         }
 
         override fun destroyEntities(player: Player, entityIds: IntArray) {
             destroys += DestroyCall(entityIds.toList())
+            events += "destroy:${entityIds.toList()}"
         }
 
         override fun sendCamera(player: Player, targetEntityId: Int) {
             cameras += CameraCall(targetEntityId)
+            events += "camera:$targetEntityId"
+        }
+
+        override fun sendPassengers(player: Player, vehicleEntityId: Int, passengerEntityIds: IntArray) {
+            val ids = passengerEntityIds.toList()
+            passengers += PassengersCall(vehicleEntityId, ids)
+            events += "passengers:$vehicleEntityId=$ids"
+        }
+
+        override fun teleportEntity(
+            player: Player,
+            entityId: Int,
+            x: Double,
+            y: Double,
+            z: Double,
+            yaw: Float,
+            pitch: Float,
+            onGround: Boolean,
+        ) {
+            teleports += TeleportCall(entityId, x, y, z, yaw, pitch, onGround)
+            events += "teleport:$entityId@$y"
         }
 
         fun clear() {
@@ -128,6 +180,9 @@ class FakeDisplayTest {
             metadata.clear()
             destroys.clear()
             cameras.clear()
+            passengers.clear()
+            teleports.clear()
+            events.clear()
         }
     }
 
@@ -475,5 +530,294 @@ class FakeDisplayTest {
         val modelKey = Key.key("velia", "models/blade")
         val model = CarrierItemFactory.createModelPacketItem(modelKey)
         assertEquals(modelKey, model.getComponent(ComponentTypes.ITEM_MODEL).orElseThrow().modelLocation.key())
+    }
+
+    @Test
+    fun `MinecraftRenderBackend uses packet-only virtual seatAnchor and dismounts before destroy`() {
+        val transport = RecordingTransport()
+        var worldSpawnCalled = false
+        val worldProxy = Proxy.newProxyInstance(
+            World::class.java.classLoader,
+            arrayOf(World::class.java),
+        ) { _, method, _ ->
+            if (method.name == "spawn") {
+                worldSpawnCalled = true
+            }
+            null
+        } as World
+
+        var heldSlot = 3
+        val inventoryProxy = Proxy.newProxyInstance(
+            PlayerInventory::class.java.classLoader,
+            arrayOf(PlayerInventory::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getHeldItemSlot" -> heldSlot
+                "setHeldItemSlot" -> {
+                    heldSlot = args[0] as Int
+                    null
+                }
+                else -> null
+            }
+        } as PlayerInventory
+
+        val schedulerProxy = Proxy.newProxyInstance(
+            io.papermc.paper.threadedregions.scheduler.EntityScheduler::class.java.classLoader,
+            arrayOf(io.papermc.paper.threadedregions.scheduler.EntityScheduler::class.java),
+        ) { _, _, _ -> null } as io.papermc.paper.threadedregions.scheduler.EntityScheduler
+        val playerUuid = UUID.randomUUID()
+        val playerEntityId = 777
+        val baseLoc = Location(worldProxy, 10.5, 64.0, -3.25, 45f, 10f)
+        val eyeLoc = Location(worldProxy, 10.5, 65.62, -3.25, 45f, 10f)
+        lateinit var playerProxy: Player
+        playerProxy = Proxy.newProxyInstance(
+            Player::class.java.classLoader,
+            arrayOf(Player::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getUniqueId" -> playerUuid
+                "getName" -> "SeatTester"
+                "getEntityId" -> playerEntityId
+                "getLocation" -> baseLoc
+                "getEyeLocation" -> eyeLoc
+                "getInventory" -> inventoryProxy
+                "getVelocity" -> org.bukkit.util.Vector(0.0, 0.0, 0.0)
+                "getScheduler" -> schedulerProxy
+                "isValid" -> true
+                "setRotation" -> null
+                "equals" -> args != null && args[0] === playerProxy
+                "hashCode" -> playerUuid.hashCode()
+                else -> null
+            }
+        } as Player
+
+        val pluginProxy = Proxy.newProxyInstance(
+            Plugin::class.java.classLoader,
+            arrayOf(Plugin::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getLogger" -> java.util.logging.Logger.getLogger("FakeDisplayTest")
+                else -> null
+            }
+        } as Plugin
+
+        val app = UiApp.builder("virtual-seat-test", View { Box.empty() })
+            .input(InputConfig.builder().hideFirstPersonHand(false).dragUsesItemUsePacket(false).build())
+            .backdrop(BackdropConfig.NONE)
+            .build()
+        val sessionId = UUID.randomUUID()
+        val sessionProxy = Proxy.newProxyInstance(
+            UiSession::class.java.classLoader,
+            arrayOf(UiSession::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "sessionId" -> sessionId
+                "player" -> playerProxy
+                "app" -> app
+                "isOpen" -> true
+                "runSync" -> {
+                    (args[0] as Runnable).run()
+                    null
+                }
+                else -> null
+            }
+        } as UiSession
+
+        val backend = MinecraftRenderBackend(plugin = pluginProxy, transport = transport)
+        backend.mount(sessionProxy)
+
+        assertFalse(worldSpawnCalled, "seatAnchor must not spawn a real Bukkit world entity")
+        assertEquals(2, transport.spawns.size)
+        val cameraSpawn = transport.spawns[0]
+        val seatSpawn = transport.spawns[1]
+        assertEquals(EntityTypes.TEXT_DISPLAY, cameraSpawn.entityType)
+        assertEquals(EntityTypes.TEXT_DISPLAY, seatSpawn.entityType)
+        assertEquals(eyeLoc.y, cameraSpawn.y, 1e-6)
+        assertEquals(baseLoc.y + MinecraftRenderBackend.SEAT_ANCHOR_Y_OFFSET, seatSpawn.y, 1e-6)
+
+        assertEquals(listOf(PassengersCall(seatSpawn.entityId, listOf(playerEntityId))), transport.passengers)
+        assertEquals(listOf(CameraCall(cameraSpawn.entityId)), transport.cameras)
+        val passIdx = transport.events.indexOf("passengers:${seatSpawn.entityId}=[$playerEntityId]")
+        val camIdx = transport.events.indexOf("camera:${cameraSpawn.entityId}")
+        assertTrue(passIdx >= 0 && camIdx > passIdx, "SetPassengers must be sent before SetCamera")
+
+        transport.clear()
+        backend.unmount(sessionProxy)
+
+        assertEquals(listOf(PassengersCall(seatSpawn.entityId, emptyList())), transport.passengers)
+        assertEquals(listOf(CameraCall(playerEntityId)), transport.cameras)
+        assertEquals(1, transport.destroys.size)
+        assertEquals(setOf(cameraSpawn.entityId, seatSpawn.entityId), transport.destroys.single().entityIds.toSet())
+        val ejectIdx = transport.events.indexOf("passengers:${seatSpawn.entityId}=[]")
+        val resetCamIdx = transport.events.indexOf("camera:$playerEntityId")
+        val destroyIdx = transport.events.indexOfFirst { it.startsWith("destroy:") }
+        assertTrue(ejectIdx in 0 until resetCamIdx && resetCamIdx < destroyIdx, "Client must dismount before destroying virtual seat")
+    }
+
+    @Test
+    fun `MinecraftRenderBackend tickGravity steps airborne player down to floor and cancels on unmount`() {
+        val transport = RecordingTransport()
+        val worldProxy = Proxy.newProxyInstance(
+            World::class.java.classLoader,
+            arrayOf(World::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getMinHeight" -> -64
+                "isChunkLoaded" -> true
+                "getBlockAt" -> {
+                    val (bx, by, bz) = if (args.size == 1 && args[0] is Location) {
+                        val loc = args[0] as Location
+                        Triple(loc.blockX, loc.blockY, loc.blockZ)
+                    } else {
+                        Triple(args[0] as Int, args[1] as Int, args[2] as Int)
+                    }
+                    val boxes = if (by == 63) {
+                        listOf(org.bukkit.util.BoundingBox(0.0, 0.0, 0.0, 1.0, 1.0, 1.0))
+                    } else {
+                        emptyList()
+                    }
+                    val shape = Proxy.newProxyInstance(
+                        org.bukkit.util.VoxelShape::class.java.classLoader,
+                        arrayOf(org.bukkit.util.VoxelShape::class.java),
+                    ) { _, shapeMethod, _ ->
+                        when (shapeMethod.name) {
+                            "getBoundingBoxes" -> boxes
+                            else -> null
+                        }
+                    } as org.bukkit.util.VoxelShape
+                    Proxy.newProxyInstance(
+                        org.bukkit.block.Block::class.java.classLoader,
+                        arrayOf(org.bukkit.block.Block::class.java),
+                    ) { _, blockMethod, _ ->
+                        when (blockMethod.name) {
+                            "getCollisionShape" -> shape
+                            "isLiquid" -> false
+                            "getX" -> bx
+                            "getY" -> by
+                            "getZ" -> bz
+                            else -> false
+                        }
+                    } as org.bukkit.block.Block
+                }
+                else -> null
+            }
+        } as World
+
+        val inventoryProxy = Proxy.newProxyInstance(
+            PlayerInventory::class.java.classLoader,
+            arrayOf(PlayerInventory::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getHeldItemSlot" -> 0
+                else -> null
+            }
+        } as PlayerInventory
+
+        val playerUuid = UUID.randomUUID()
+        val playerEntityId = 888
+        var currentLoc = Location(worldProxy, 10.5, 65.0, -3.25, 30f, -5f)
+        val eyeOffset = 1.62
+        var scheduledCancelled = false
+        lateinit var playerProxy: Player
+        playerProxy = Proxy.newProxyInstance(
+            Player::class.java.classLoader,
+            arrayOf(Player::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getUniqueId" -> playerUuid
+                "getName" -> "GravityTester"
+                "getEntityId" -> playerEntityId
+                "getLocation" -> currentLoc.clone()
+                "getEyeLocation" -> currentLoc.clone().apply { y += eyeOffset }
+                "getInventory" -> inventoryProxy
+                "getVelocity" -> org.bukkit.util.Vector(0.0, 0.0, 0.0)
+                "getGameMode" -> org.bukkit.GameMode.SURVIVAL
+                "getActivePotionEffects" -> emptyList<org.bukkit.potion.PotionEffect>()
+                "isValid" -> true
+                "isDead", "isFlying", "isInsideVehicle", "isInWater", "isInLava" -> false
+                "teleport" -> {
+                    currentLoc = (args[0] as Location).clone()
+                    true
+                }
+                "setRotation" -> null
+                "equals" -> args != null && args[0] === playerProxy
+                "hashCode" -> playerUuid.hashCode()
+                else -> null
+            }
+        } as Player
+
+        val pluginProxy = Proxy.newProxyInstance(
+            Plugin::class.java.classLoader,
+            arrayOf(Plugin::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "getLogger" -> java.util.logging.Logger.getLogger("FakeDisplayGravityTest")
+                else -> null
+            }
+        } as Plugin
+
+        val app = UiApp.builder("gravity-test", View { Box.empty() })
+            .input(InputConfig.builder().hideFirstPersonHand(false).dragUsesItemUsePacket(false).build())
+            .backdrop(BackdropConfig.NONE)
+            .build()
+        val sessionId = UUID.randomUUID()
+        val sessionProxy = Proxy.newProxyInstance(
+            UiSession::class.java.classLoader,
+            arrayOf(UiSession::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "sessionId" -> sessionId
+                "player" -> playerProxy
+                "app" -> app
+                "isOpen" -> true
+                "runSync" -> {
+                    (args[0] as Runnable).run()
+                    null
+                }
+                else -> null
+            }
+        } as UiSession
+
+        var scheduledTick: (() -> Unit)? = null
+        val backend = MinecraftRenderBackend(
+            plugin = pluginProxy,
+            transport = transport,
+            gravityScheduler = { _, task ->
+                scheduledTick = task
+                { scheduledCancelled = true }
+            },
+        )
+        backend.mount(sessionProxy)
+        val cameraId = transport.spawns[0].entityId
+        val seatId = transport.spawns[1].entityId
+        transport.clear()
+
+        // Simulate mid-fall rotation / pitch reset on server player; virtual anchors stay locked to mount orientation.
+        currentLoc.yaw = 145f
+        currentLoc.pitch = 0f
+
+        var ticks = 0
+        while (currentLoc.y > 64.0 + 1e-6 && ticks < 20) {
+            scheduledTick!!.invoke()
+            ticks++
+        }
+
+        assertEquals(64.0, currentLoc.y, 1e-6)
+        assertTrue(ticks in 3..8, "Expected 1-block fall to land cleanly, took $ticks ticks")
+        assertEquals(ticks, transport.teleports.size)
+        assertTrue(transport.teleports.all { it.entityId == seatId })
+        assertTrue(transport.teleports.none { it.entityId == cameraId })
+        val lastSeatTeleport = transport.teleports.last()
+        assertEquals(64.0 + MinecraftRenderBackend.SEAT_ANCHOR_Y_OFFSET, lastSeatTeleport.y, 1e-6)
+        assertEquals(30f, lastSeatTeleport.yaw)
+        assertEquals(0f, lastSeatTeleport.pitch)
+        assertTrue(lastSeatTeleport.onGround)
+
+        transport.clear()
+        scheduledTick!!.invoke()
+        assertEquals(0, transport.teleports.size)
+
+        backend.unmount(sessionProxy)
+        assertTrue(scheduledCancelled)
     }
 }

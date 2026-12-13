@@ -15,8 +15,8 @@ import io.github.bindglam.velia.style.TextAlign
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import org.bukkit.Color
+import org.bukkit.GameMode
 import org.bukkit.Location
-import org.bukkit.World
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
@@ -42,6 +42,10 @@ class MinecraftRenderBackend(
     private val transport: PacketDisplayTransport = PacketEventsDisplayTransport(plugin.logger),
     private val onSessionMounted: (UUID, Int) -> Unit = { _, _ -> },
     private val onSessionUnmounted: (UUID) -> Unit = {},
+    private val gravityScheduler: (Player, () -> Unit) -> (() -> Unit)? = { player, task ->
+        val handle = player.scheduler.runAtFixedRate(plugin, { _ -> task() }, null, 1L, 1L)
+        handle?.let { { it.cancel() } }
+    },
 ) : RenderBackend {
 
     private val metrics = DefaultTextMetricsProvider()
@@ -55,7 +59,6 @@ class MinecraftRenderBackend(
 
     private class PendingSyncCleanup(
         val player: Player,
-        val seatAnchor: TextDisplay?,
         val savedLocation: Location,
         val savedSlot: Int,
         val savedHotbar: Array<ItemStack?>?,
@@ -66,12 +69,15 @@ class MinecraftRenderBackend(
     )
 
     private class VisualState(
+        val player: Player,
         val playerId: UUID,
         val playerEntityId: Int,
         val cameraAnchor: FakeTextDisplay,
-        val seatAnchor: TextDisplay?,
+        val seatAnchor: FakeTextDisplay,
         val savedLocation: Location,
         val anchorLocation: Location,
+        var verticalVelocity: Double,
+        @Volatile var cancelGravityTask: (() -> Unit)? = null,
         val savedSlot: Int,
         val savedHotbar: Array<ItemStack?>?,
         val carrierInstalled: Boolean,
@@ -108,23 +114,27 @@ class MinecraftRenderBackend(
         }
         cameraAnchor.flush(player, transport)
 
-        val seatAnchorEntity = spawnSeatAnchor(world, savedLocation)
-        player.showEntity(plugin, seatAnchorEntity)
+        val seatAnchor = FakeTextDisplay(
+            entityId = FakeDisplayEntityIds.next(),
+            uuid = UUID.randomUUID(),
+            x = savedLocation.x,
+            y = savedLocation.y + SEAT_ANCHOR_Y_OFFSET,
+            z = savedLocation.z,
+            yaw = savedLocation.yaw,
+            pitch = 0f,
+        ).apply {
+            text(Component.empty())
+            backgroundColor = Color.fromARGB(0, 0, 0, 0)
+            teleportDuration = 0
+        }
+        seatAnchor.flush(player, transport)
 
         val resetPitch = abs(eye.pitch) > PointerRotationTracker.PITCH_RESET_THRESHOLD_DEG
         if (resetPitch) {
             player.setRotation(eye.yaw, 0f)
         }
 
-        val seated = seatAnchorEntity.addPassenger(player)
-        val seatAnchor = if (seated) {
-            seatAnchorEntity
-        } else {
-            plugin.logger.warning("Failed to seat player ${player.name} onto UI anchor; mouse cursor polling may not work while camera-locked")
-            seatAnchorEntity.remove()
-            null
-        }
-
+        transport.sendPassengers(player, seatAnchor.entityId, intArrayOf(player.entityId))
         transport.sendCamera(player, cameraAnchor.entityId)
         rotationTracker?.beginSession(
             playerId = player.uniqueId,
@@ -154,30 +164,83 @@ class MinecraftRenderBackend(
             player.postEffects().update()
         }
 
-        states[session.sessionId()] = VisualState(
+        val initialVerticalVelocity = min(0.0, player.velocity.y)
+        val state = VisualState(
+            player = player,
             playerId = player.uniqueId,
             playerEntityId = player.entityId,
             cameraAnchor = cameraAnchor,
             seatAnchor = seatAnchor,
             savedLocation = savedLocation,
             anchorLocation = anchorLocation,
+            verticalVelocity = initialVerticalVelocity,
             savedSlot = savedSlot,
             savedHotbar = savedHotbar,
             carrierInstalled = installCarrier,
             backdropActive = backdropEnabled,
         )
+        states[session.sessionId()] = state
+        state.cancelGravityTask = gravityScheduler(player) {
+            tickGravity(session.sessionId())
+        }
         onSessionMounted(player.uniqueId, savedSlot)
     }
 
-    private fun spawnSeatAnchor(world: World, location: Location): TextDisplay {
-        return world.spawn(location, TextDisplay::class.java) { td ->
-            td.isVisibleByDefault = false
-            td.isPersistent = false
-            td.text(Component.empty())
-            td.backgroundColor = Color.fromARGB(0, 0, 0, 0)
-            td.teleportDuration = 0
+    internal fun tickGravity(sessionId: UUID) {
+        val state = states[sessionId] ?: return
+        val player = state.player
+        if (!player.isValid || player.isDead || player.isFlying || player.gameMode == GameMode.SPECTATOR || player.isInsideVehicle) {
+            state.verticalVelocity = 0.0
+            return
         }
+        val currentLocation = player.location
+        val world = currentLocation.world ?: run {
+            state.verticalVelocity = 0.0
+            return
+        }
+        val currentBlock = currentLocation.block
+        if (player.isInWater || player.isInLava || currentBlock.isLiquid || hasActiveEffect(player, LEVITATION_EFFECT_KEY)) {
+            state.verticalVelocity = 0.0
+            return
+        }
+
+        val slowFalling = hasActiveEffect(player, SLOW_FALLING_EFFECT_KEY)
+        val step = UiGravityPhysics.stepVertical(
+            x = currentLocation.x,
+            y = currentLocation.y,
+            z = currentLocation.z,
+            velocityY = state.verticalVelocity,
+            minWorldY = world.minHeight,
+            slowFalling = slowFalling,
+        ) { bx, by, bz ->
+            UiGravityPhysics.bukkitFloorBoxes(world, bx, by, bz)
+        }
+        state.verticalVelocity = step.nextVelocityY
+        if (!step.moved) return
+
+        val nextSeatY = step.nextY + SEAT_ANCHOR_Y_OFFSET
+
+        state.savedLocation.x = currentLocation.x
+        state.savedLocation.y = step.nextY
+        state.savedLocation.z = currentLocation.z
+
+        // Send virtual seat -> Bukkit player teleport while keeping cameraAnchor fixed at
+        // anchorLocation so screen-space ortho UI displays never drift vertically (entityPos - cameraPos == 0).
+        transport.teleportEntity(
+            player = player,
+            entityId = state.seatAnchor.entityId,
+            x = currentLocation.x,
+            y = nextSeatY,
+            z = currentLocation.z,
+            yaw = state.seatAnchor.yaw,
+            pitch = 0f,
+            onGround = step.onGround,
+        )
+        player.teleport(currentLocation.clone().apply { y = step.nextY })
     }
+
+    private fun hasActiveEffect(player: Player, effectKey: Key): Boolean =
+        player.activePotionEffects.any { it.type.key() == effectKey }
 
     override fun commit(session: UiSession, frame: RenderFrame) {
         val state = states[session.sessionId()] ?: return
@@ -274,12 +337,14 @@ class MinecraftRenderBackend(
 
     override fun unmount(session: UiSession) {
         val state = states.remove(session.sessionId()) ?: return
+        state.cancelGravityTask?.invoke()
+        state.cancelGravityTask = null
         val player = session.player()
 
         onSessionUnmounted(player.uniqueId)
         rotationTracker?.remove(player.uniqueId)
 
-        val destroyIds = ArrayList<Int>(state.entities.size + 1)
+        val destroyIds = ArrayList<Int>(state.entities.size + 2)
         for (entity in state.entities.values) {
             if (entity.isSpawned) {
                 destroyIds.add(entity.entityId)
@@ -293,6 +358,12 @@ class MinecraftRenderBackend(
         }
         state.cameraAnchor.markRemoved()
 
+        if (state.seatAnchor.isSpawned) {
+            destroyIds.add(state.seatAnchor.entityId)
+        }
+        state.seatAnchor.markRemoved()
+
+        transport.sendPassengers(player, state.seatAnchor.entityId, IntArray(0))
         transport.sendCamera(player, state.playerEntityId)
         if (destroyIds.isNotEmpty()) {
             transport.destroyEntities(player, destroyIds.toIntArray())
@@ -300,7 +371,6 @@ class MinecraftRenderBackend(
 
         val cleanup = PendingSyncCleanup(
             player = player,
-            seatAnchor = state.seatAnchor,
             savedLocation = state.savedLocation,
             savedSlot = state.savedSlot,
             savedHotbar = state.savedHotbar,
@@ -330,13 +400,6 @@ class MinecraftRenderBackend(
         pendingSyncCleanups.remove(playerId, cleanup)
 
         val player = cleanup.player
-        val seat = cleanup.seatAnchor
-        if (seat != null && seat.isValid) {
-            if (player.isValid && player.vehicle == seat) {
-                seat.removePassenger(player)
-            }
-            seat.remove()
-        }
 
         if (player.isValid) {
             if (cleanup.carrierInstalled && cleanup.savedHotbar != null) {
@@ -746,6 +809,9 @@ class MinecraftRenderBackend(
 
     companion object {
         val BACKDROP_POST_EFFECT: Key = Key.key("velia", "backdrop_blur")
+        internal const val SEAT_ANCHOR_Y_OFFSET: Double = 0.6
+        private val LEVITATION_EFFECT_KEY: Key = Key.key("minecraft", "levitation")
+        private val SLOW_FALLING_EFFECT_KEY: Key = Key.key("minecraft", "slow_falling")
         private const val HOTBAR_SIZE = 9
         private const val CURSOR_ENTITY_ID = "__cursor__"
         private const val OUTLINE_SUFFIX = ":outline"

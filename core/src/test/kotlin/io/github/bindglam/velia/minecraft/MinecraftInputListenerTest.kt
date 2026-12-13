@@ -19,6 +19,7 @@ import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerMoveEvent
+import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -214,6 +215,12 @@ class MinecraftInputListenerTest {
         assertEquals(-5.0, moveEvent.to.z)
         assertEquals(45f, moveEvent.to.yaw)
         assertEquals(-12f, moveEvent.to.pitch)
+
+        val teleportTo = Location(world, 10.0, 62.5, -5.0, 20f, 5f)
+        val teleportEvent = org.bukkit.event.player.PlayerTeleportEvent(player, from, teleportTo)
+        listener.onPlayerMove(teleportEvent)
+        assertFalse(teleportEvent.isCancelled)
+        assertEquals(62.5, teleportEvent.to.y)
 
         val dropEvent = PlayerDropItemEvent(player, createFakeDroppedItem())
         listener.onDropItem(dropEvent)
